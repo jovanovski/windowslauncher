@@ -70,9 +70,11 @@ class ClockApp(
         openCalendarView = contentView.findViewById(R.id.clock_open_calendar)
         openClockView = contentView.findViewById(R.id.clock_open_clock)
 
-        // Setup clock hand pivot points
-        val hourMinutePivotDp = 19f
-        val secondPivotDp = 8f
+        fitCanvasToWindow(contentView)
+
+        // Setup clock hand pivot points (in the canvas's screenshot pixels)
+        val hourMinutePivotDp = 21.5f
+        val secondPivotDp = 9f
 
         val hourMinutePivotPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -148,6 +150,34 @@ class ClockApp(
         startClockUpdate()
 
         return contentView
+    }
+
+    /**
+     * Scales the screenshot canvas, overlays and all, to fit whatever room the window gives
+     * it. The window's chrome eats into the size the dialog asks for, and differs by theme,
+     * so the canvas can't be laid out at a fixed size; scaling it as one piece keeps the
+     * live text on its boxes and the tap areas on their buttons (a scaled view's touches
+     * are mapped through the same scale).
+     */
+    private fun fitCanvasToWindow(contentView: View) {
+        val root = contentView.findViewById<View>(R.id.clock_root) ?: return
+        val canvas = contentView.findViewById<View>(R.id.clock_canvas) ?: return
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val availableWidth = (right - left).toFloat()
+            val availableHeight = (bottom - top).toFloat()
+            val canvasWidth = canvas.layoutParams.width.toFloat()
+            val canvasHeight = canvas.layoutParams.height.toFloat()
+            if (availableWidth <= 0f || availableHeight <= 0f || canvasWidth <= 0f || canvasHeight <= 0f) {
+                return@addOnLayoutChangeListener
+            }
+            val scale = minOf(availableWidth / canvasWidth, availableHeight / canvasHeight)
+            canvas.pivotX = 0f
+            canvas.pivotY = 0f
+            canvas.scaleX = scale
+            canvas.scaleY = scale
+            canvas.translationX = (availableWidth - canvasWidth * scale) / 2f
+            canvas.translationY = (availableHeight - canvasHeight * scale) / 2f
+        }
     }
 
     /**
@@ -296,7 +326,7 @@ class ClockApp(
                 } else {
                     // Day cell
                     text = day.day.toString()
-                    textSize = 11f
+                    textSize = 12.4f
                     gravity = android.view.Gravity.CENTER
 
                     background = if (day.isToday) ui.rowBackground(selected = true) else null
