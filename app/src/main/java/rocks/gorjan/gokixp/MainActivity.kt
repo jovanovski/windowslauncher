@@ -9627,9 +9627,15 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         windowsDialog.setSaveState(false)
 
         // Set window size based on theme
+        // Each size is program_wmp_*'s fixed size plus that theme's chrome, so the screenshot
+        // isn't shrunk out from under the controls laid over it. 3.1 shares the 98 layout but
+        // has a thicker frame (5dp all round, 19dp caption) than 98's (2dp, 18dp caption).
         when {
+            themeManager.isWin31Theme() -> {
+                windowsDialog.setWindowSize(292, 421)
+            }
             themeManager.isClassicTheme() -> {
-                windowsDialog.setWindowSize(286, 412)
+                windowsDialog.setWindowSize(286, 414)
             }
             themeManager.isXPTheme() -> {
                 windowsDialog.setWindowSize(384, 262)
