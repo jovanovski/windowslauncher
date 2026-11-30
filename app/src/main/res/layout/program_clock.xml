@@ -4,8 +4,9 @@
     Everything sits on clock_canvas, whose size is the screenshot's own (408 x 374 px, one
     dp per pixel), so every margin below is a pixel position in the screenshot. Each text
     field fills the white interior of its box and centres its text vertically, as the real
-    controls did, so the font's own metrics can't push it off. ClockApp scales the canvas as a whole to fit the window, which keeps the overlays, and their
-    touch areas, on the boxes and buttons they cover whatever room the window gives it.
+    controls did, so the font's own metrics can't push it off. ClockApp scales the canvas
+    as a whole to fit the window, which keeps the overlays, and their touch areas, on the
+    boxes and buttons they cover whatever room the window gives it.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/clock_root"
