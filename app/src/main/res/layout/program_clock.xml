@@ -2,8 +2,9 @@
 <!--
     Date/Time Properties is a screenshot of the 98 original with live views laid over it.
     Everything sits on clock_canvas, whose size is the screenshot's own (408 x 374 px, one
-    dp per pixel), so every margin below is a pixel position in the screenshot. ClockApp
-    scales the canvas as a whole to fit the window, which keeps the overlays, and their
+    dp per pixel), so every margin below is a pixel position in the screenshot. Each text
+    field fills the white interior of its box and centres its text vertically, as the real
+    controls did, so the font's own metrics can't push it off. ClockApp scales the canvas as a whole to fit the window, which keeps the overlays, and their
     touch areas, on the boxes and buttons they cover whatever room the window gives it.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -26,51 +27,67 @@
 
     <TextView
         android:id="@+id/clock_month"
-        android:layout_width="56.5dp"
-        android:layout_height="wrap_content"
+        android:layout_width="58dp"
+        android:layout_height="17dp"
         android:lines="1"
         android:text="November"
         android:fontFamily="@font/micross_block"
-        android:layout_marginTop="52dp"
-        android:layout_marginStart="24.3dp"
+        android:layout_marginTop="54dp"
+        android:layout_marginStart="25dp"
         android:textColor="@color/black"
-        android:textSize="12.4dp"/>
+        android:textSize="12.4dp"
+        android:gravity="center_vertical|start"
+        android:paddingStart="2dp"
+        android:includeFontPadding="false"
+        android:ellipsize="end"/>
 
     <TextView
         android:id="@+id/clock_year"
-        android:layout_width="56.5dp"
-        android:layout_height="wrap_content"
+        android:layout_width="59dp"
+        android:layout_height="17dp"
         android:lines="1"
         android:text="2025"
         android:fontFamily="@font/micross_block"
-        android:layout_marginTop="52dp"
-        android:layout_marginStart="110.2dp"
+        android:layout_marginTop="54dp"
+        android:layout_marginStart="110dp"
         android:textColor="@color/black"
-        android:textSize="12.4dp"/>
+        android:textSize="12.4dp"
+        android:gravity="center_vertical|start"
+        android:paddingStart="2dp"
+        android:includeFontPadding="false"
+        android:ellipsize="end"/>
 
     <TextView
         android:id="@+id/clock_time"
-        android:layout_width="56.5dp"
-        android:layout_height="wrap_content"
+        android:layout_width="73dp"
+        android:layout_height="16dp"
         android:lines="1"
         android:text="12:24:44"
         android:fontFamily="@font/micross_block"
         android:textColor="@color/black"
-        android:layout_marginTop="194.4dp"
-        android:layout_marginStart="268.4dp"
-        android:textSize="12.4dp"/>
+        android:layout_marginTop="197dp"
+        android:layout_marginStart="269dp"
+        android:textSize="12.4dp"
+        android:gravity="center_vertical|start"
+        android:paddingStart="2dp"
+        android:includeFontPadding="false"
+        android:ellipsize="end"/>
 
     <TextView
         android:id="@+id/clock_timezone"
-        android:layout_width="339dp"
-        android:layout_height="wrap_content"
+        android:layout_width="345dp"
+        android:layout_height="17dp"
         android:lines="1"
         android:text="(GMT -05:00) Eastern Time (US and Canada)"
         android:fontFamily="@font/micross_block"
-        android:layout_marginTop="264.4dp"
-        android:layout_marginStart="25.5dp"
+        android:layout_marginTop="267dp"
+        android:layout_marginStart="25dp"
         android:textColor="@color/black"
-        android:textSize="12.4dp"/>
+        android:textSize="12.4dp"
+        android:gravity="center_vertical|start"
+        android:paddingStart="2dp"
+        android:includeFontPadding="false"
+        android:ellipsize="end"/>
 
     <View
         android:id="@+id/clock_ok"
@@ -90,14 +107,16 @@
 
     <GridView
         android:id="@+id/clock_calendar"
-        android:layout_width="154.8dp"
+        android:layout_width="156.3dp"
         android:layout_height="105.1dp"
-        android:layout_marginTop="102.8dp"
-        android:layout_marginStart="24.3dp"
+        android:layout_marginTop="104dp"
+        android:layout_marginStart="22.8dp"
         android:verticalSpacing="1.1dp"
         android:numColumns="7"
         android:scrollbars="none"
-        android:columnWidth="21.5dp"/>
+        android:columnWidth="22.33dp"
+        android:horizontalSpacing="0dp"
+        android:stretchMode="none"/>
 
     <ImageView
         android:id="@+id/clock_arrow_minute"
