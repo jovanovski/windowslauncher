@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The XP taskbar button when it carries a title (see TaskbarPlateLayout): raised as the
+     compact button, pressed in while its window has focus. #1e52b7 is XP's active button blue,
+     darker than the #4c7ded of the raised one. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#1e52b7" />
+            <corners android:radius="4dp" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="#1e52b7" />
+            <corners android:radius="4dp" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/taskbar_button_xp_background" />
+</selector>
