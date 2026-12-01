@@ -13,6 +13,10 @@ import rocks.gorjan.gokixp.MainActivity
 import rocks.gorjan.gokixp.R
 import rocks.gorjan.gokixp.agent.TTSService
 import rocks.gorjan.gokixp.agent.Agent
+import rocks.gorjan.gokixp.fold.FoldState
+import rocks.gorjan.gokixp.fold.ScreenProfile
+import rocks.gorjan.gokixp.fold.clampInto
+import rocks.gorjan.gokixp.fold.profileKey
 import kotlin.math.abs
 import kotlin.random.Random
 import rocks.gorjan.gokixp.getSafeFloat
@@ -361,26 +365,63 @@ class AgentView @JvmOverloads constructor(
     
     fun savePosition() {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val profile = FoldState.slot(context).profile
         prefs.edit().apply {
-            putFloat(KEY_AGENT_X, x)
-            putFloat(KEY_AGENT_Y, y)
+            putFloat(profileKey(KEY_AGENT_X, profile), x)
+            putFloat(profileKey(KEY_AGENT_Y, profile), y)
             apply()
         }
         Log.d("AgentView", "Saved agent position: x=$x, y=$y")
     }
-    
-    fun restorePosition() {
+
+    // This screen's spot, or failing that the one saved for the other screen
+    private fun savedPosition(): Pair<Float, Float>? {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val savedX = prefs.getSafeFloat(KEY_AGENT_X, -1f)
-        val savedY = prefs.getSafeFloat(KEY_AGENT_Y, -1f)
-        
-        if (savedX >= 0 && savedY >= 0) {
-            x = savedX
-            y = savedY
-            Log.d("AgentView", "Restored agent position: x=$savedX, y=$savedY")
+        val profile = FoldState.slot(context).profile
+        for (p in listOf(profile, if (profile == ScreenProfile.COVER) ScreenProfile.INNER else ScreenProfile.COVER)) {
+            val savedX = prefs.getSafeFloat(profileKey(KEY_AGENT_X, p), -1f)
+            val savedY = prefs.getSafeFloat(profileKey(KEY_AGENT_Y, p), -1f)
+            if (savedX >= 0 && savedY >= 0) return Pair(savedX, savedY)
+        }
+        return null
+    }
+
+    fun hasSavedPosition(): Boolean = savedPosition() != null
+
+    fun restorePosition() {
+        val saved = savedPosition()
+        if (saved != null) {
+            x = saved.first
+            y = saved.second
+            Log.d("AgentView", "Restored agent position: x=${saved.first}, y=${saved.second}")
         } else {
             Log.d("AgentView", "No saved position found, using default placement")
         }
+    }
+
+    private var keepOnDesktopPending = false
+
+    // After a fold the other screen may be smaller. Not saved: moving it is what keeps the new spot.
+    fun keepOnDesktop() {
+        val area = parent as? View
+        if (width == 0 || area == null || area.width == 0) {
+            // Not measured yet (or hidden): try again when it has been laid out
+            if (keepOnDesktopPending) return
+            keepOnDesktopPending = true
+            addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or_: Int, ob: Int) {
+                    if (width == 0 || (parent as? View)?.width == 0) return
+                    removeOnLayoutChangeListener(this)
+                    keepOnDesktopPending = false
+                    keepOnDesktop()
+                }
+            })
+            return
+        }
+        val taskbar = (70 * resources.displayMetrics.density).toInt()
+        val (cx, cy) = clampInto(x, y, width, height, area.width, area.height - taskbar)
+        x = cx
+        y = cy
     }
 
     fun destroy() {
