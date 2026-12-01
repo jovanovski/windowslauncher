@@ -47,11 +47,14 @@ import androidx.activity.BackEventCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.GestureDetectorCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.WindowCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import rocks.gorjan.gokixp.databinding.ActivityMainBinding
+import rocks.gorjan.gokixp.fold.FoldState
+import rocks.gorjan.gokixp.fold.LayoutSlot
 import java.text.SimpleDateFormat
 import java.util.*
 import com.google.gson.Gson
@@ -182,6 +185,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private var desktopPageIndicator: LinearLayout? = null
     /** The icon being carried to another desktop by holding it at a screen edge. */
     private var iconCarriedAcrossPages: DesktopIconView? = null
+    // The layout slot the desktop was last arranged for, to tell a fold or a turn from other changes
+    private var lastLayoutSlot: LayoutSlot? = null
+    // Set when the screen changed between cover and inner, cleared by the arrange that follows
+    private var screenProfileChanged = false
     private var edgeFlipRunnable: Runnable? = null
     private var edgeFlipDirection = 0
     private var desktopPageCompactionPosted = false
@@ -259,8 +266,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private val customIconMappings = mutableMapOf<String, String>() // packageName -> customIconPath
     private val customNameMappings = mutableMapOf<String, String>() // packageName -> customName
 
-    // Foldable device state
-    private var isFoldableUnfolded = false
 
 
     // System apps configuration
@@ -665,6 +670,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             0x000000, 0x808000, 0x808040, 0x808080, 0x408080, 0xC0C0C0, 0x3A6EA5, 0xFFFFFF,
         )
         private const val KEY_DESKTOP_ICONS = "desktop_icons"
+        private const val KEY_FOLD_SLOTS_MIGRATED = "fold_slots_migrated"
+        private const val KEY_FLIP_CELLS_MIGRATED = "flip_cells_migrated"
         private const val KEY_DESKTOP_CURRENT_PAGE = "desktop_current_page"
         private const val KEY_PINNED_APPS = "pinned_apps"
         private const val KEY_HIDDEN_APPS = "hidden_apps"
@@ -1221,6 +1228,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         floatingWindowManager = FloatingWindowManager(this, floatingWindowsContainer)
 
         // Setup foldable device detection
+        FoldState.noteScreenSize(this, resources.configuration.smallestScreenWidthDp)
+        lastLayoutSlot = currentSlot()
         setupFoldableDeviceDetection()
 
         // Enable edge-to-edge display after content view is set
@@ -4759,14 +4768,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Restore saved position or set default position after adding to layout
         handler.post {
             // Use the same preference system as ClippyView for consistency
-            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            val savedX = prefs.getSafeFloat(KEY_AGENT_X, -1f)
-            val savedY = prefs.getSafeFloat(KEY_AGENT_Y, -1f)
-
-            if (savedX >= 0 && savedY >= 0) {
+            if (agentView.hasSavedPosition()) {
                 // Restore saved position using ClippyView's restore method
                 agentView.restorePosition()
-                Log.d("MainActivity", "Restored Agent to saved position: x=$savedX, y=$savedY")
+                Log.d("MainActivity", "Restored Agent to saved position: x=${agentView.x}, y=${agentView.y}")
             } else {
                 // Set default position to avoid notifications bar (200px left, 300px top)
                 val defaultX = 200f * resources.displayMetrics.density
@@ -4967,14 +4972,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         
         // Restore saved position or set default position after adding to layout
         handler.post {
-            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            val savedX = prefs.getSafeFloat(KEY_WIDGET_X, -1f)
-            val savedY = prefs.getSafeFloat(KEY_WIDGET_Y, -1f)
-            
-            if (savedX >= 0 && savedY >= 0) {
+            if (quickGlanceWidget.hasSavedPosition()) {
                 // Restore saved position
                 quickGlanceWidget.restorePosition()
-                Log.d("MainActivity", "Restored Quick Glance widget to saved position: x=$savedX, y=$savedY")
+                Log.d("MainActivity", "Restored Quick Glance widget to saved position: x=${quickGlanceWidget.x}, y=${quickGlanceWidget.y}")
             } else {
                 // Set default position (top-left area) only if no saved position
                 val defaultX = 50 * resources.displayMetrics.density
@@ -7129,10 +7130,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
             val view = desktopIconViews.find { it.getDesktopIcon() == icon }
             if (view != null && view.parent != null && view.isVisible) {
-                val gridIndex = when (currentOrientation) {
-                    ScreenOrientation.PORTRAIT -> icon.portraitGridIndex
-                    ScreenOrientation.LANDSCAPE -> icon.landscapeGridIndex
-                }
+                val gridIndex = icon.cell(currentSlot())
 
                 if (gridIndex != null) {
                     occupiedIndices.add(gridIndex)
@@ -7165,12 +7163,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             x = newX,
             y = newY,
             id = folderId,
-            type = IconType.FOLDER,
-            portraitGridIndex = if (currentOrientation == ScreenOrientation.PORTRAIT) gridIndex else null,
-            landscapeGridIndex = if (currentOrientation == ScreenOrientation.LANDSCAPE) gridIndex else null,
-            portraitPage = currentDesktopPage,
-            landscapePage = currentDesktopPage
-        )
+            type = IconType.FOLDER
+        ).apply {
+            setCell(currentSlot(), gridIndex)
+            setPageEverywhere(currentDesktopPage)
+        }
 
         desktopIcons.add(desktopIcon)
 
@@ -11615,12 +11612,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             x = x,
             y = y,
             type = iconType,
-            portraitGridIndex = if (currentOrientation == ScreenOrientation.PORTRAIT) gridIndex else null,
-            landscapeGridIndex = if (currentOrientation == ScreenOrientation.LANDSCAPE) gridIndex else null,
-            targetUrl = targetUrl,
-            portraitPage = currentDesktopPage,
-            landscapePage = currentDesktopPage
-        )
+            targetUrl = targetUrl
+        ).apply {
+            setCell(currentSlot(), gridIndex)
+            setPageEverywhere(currentDesktopPage)
+        }
 
         desktopIcons.add(desktopIcon)
         Log.d("MainActivity", "Added desktop icon ${appInfo.name} with grid index $gridIndex for $currentOrientation")
@@ -11833,12 +11829,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 "id" to icon.id,
                 "type" to icon.type.name,
                 "parentFolderId" to icon.parentFolderId,
-                "portraitGridIndex" to icon.portraitGridIndex,
-                "landscapeGridIndex" to icon.landscapeGridIndex,
-                "targetUrl" to icon.targetUrl,
-                "portraitPage" to icon.portraitPage,
-                "landscapePage" to icon.landscapePage
-            )
+                "targetUrl" to icon.targetUrl
+            ) + icon.slotFields()
         }
 
         val json = gson.toJson(serializedIcons)
@@ -11883,14 +11875,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 val typeStr = iconData["type"] as? String
                 val targetUrl = iconData["targetUrl"] as? String
 
-                // Read grid indices (may be null for old data)
-                var portraitGridIndex = (iconData["portraitGridIndex"] as? Double)?.toInt()
-                var landscapeGridIndex = (iconData["landscapeGridIndex"] as? Double)?.toInt()
-                // Saved before there were several desktops: the first one
-                val portraitPage = ((iconData["portraitPage"] as? Double)?.toInt() ?: 0).coerceAtLeast(0)
-                val landscapePage = ((iconData["landscapePage"] as? Double)?.toInt() ?: 0).coerceAtLeast(0)
-
-
                 val iconType = if (typeStr != null) {
                     try {
                         IconType.valueOf(typeStr)
@@ -11919,8 +11903,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 if (parentFolderId != null && !canGoInFolder(iconType)) {
                     Log.d("MainActivity", "Taking $name out of folder $parentFolderId")
                     parentFolderId = null
-                    portraitGridIndex = null
-                    landscapeGridIndex = null
                     unfiledIds.add(id)
                 }
 
@@ -11975,7 +11957,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                         fallbackIconFor(iconType)
                     }
 
-                    val desktopIcon = DesktopIcon(name, packageName, icon, x, y, id, iconType, parentFolderId, portraitGridIndex, landscapeGridIndex, targetUrl, portraitPage, landscapePage)
+                    val desktopIcon = DesktopIcon(name, packageName, icon, x, y, id, iconType, parentFolderId, targetUrl = targetUrl)
+                    // Cells and desktops may be missing for old data: no cell, the first desktop
+                    desktopIcon.readSlotFields(iconData)
+                    if (id in unfiledIds) desktopIcon.clearCells()
                     desktopIcons.add(desktopIcon)
 
                     // Skip icons that are inside folders - they shouldn't be shown on desktop
@@ -12061,6 +12046,14 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             Log.e("MainActivity", "Error loading desktop icons", e)
         }
 
+        // Until the inner screen had its own cells, an unfolded foldable used the landscape
+        // ones, so that is the arrangement its owner has set up there. Only marked done on a
+        // foldable, so a device that is recognised as one later still gets it.
+        if (FoldState.isFoldable(this) && !prefs.getBoolean(KEY_FOLD_SLOTS_MIGRATED, false)) {
+            migrateIconsToFoldSlots()
+            prefs.edit { putBoolean(KEY_FOLD_SLOTS_MIGRATED, true) }
+        }
+
         // Ensure recycle bin exists as desktop icon (after loading existing icons)
         ensureRecycleBinExists()
 
@@ -12093,6 +12086,25 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
             // Save after migration and reflow
             saveDesktopIcons()
+        }
+    }
+
+    /**
+     * Copies the landscape cells to both inner slots: the old code used them for an unfolded
+     * foldable, held either way. Without [force] a cell the inner slot already has is kept;
+     * with it the inner cells are overwritten, for when the device only now turned out to be
+     * a foldable and anything in them was put there by reflow in this session.
+     */
+    private fun migrateIconsToFoldSlots(force: Boolean = false) {
+        desktopIcons.forEach { icon ->
+            if (force || icon.innerPortraitGridIndex == null) {
+                icon.innerPortraitGridIndex = icon.landscapeGridIndex
+                icon.innerPortraitPage = icon.landscapePage
+            }
+            if (force || icon.innerLandscapeGridIndex == null) {
+                icon.innerLandscapeGridIndex = icon.landscapeGridIndex
+                icon.innerLandscapePage = icon.landscapePage
+            }
         }
     }
 
@@ -12826,75 +12838,76 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     // ========== NEW RESPONSIVE GRID SYSTEM ==========
 
     /**
-     * Setup foldable device detection using WindowManager library
+     * Remember that this is a foldable once the system reports a folding feature. Which layout
+     * is on screen comes from the configuration (see [currentSlot]), not from here: this flow
+     * is told about a fold after the window has already changed size.
      */
     private fun setupFoldableDeviceDetection() {
         lifecycleScope.launch {
             val windowInfoTracker = WindowInfoTracker.getOrCreate(this@MainActivity)
             windowInfoTracker.windowLayoutInfo(this@MainActivity)
                 .collectLatest { info ->
-                    val foldingFeature = info.displayFeatures
-                        .filterIsInstance<FoldingFeature>()
-                        .firstOrNull()
+                    val folds = info.displayFeatures.filterIsInstance<FoldingFeature>()
+                    if (folds.isEmpty()) return@collectLatest
+                    val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    var changed = false
 
-                    val previousState = isFoldableUnfolded
-
-                    if (foldingFeature != null) {
-                        // Device has a folding feature (hinge)
-                        isFoldableUnfolded = when (foldingFeature.state) {
-                            FoldingFeature.State.FLAT -> {
-                                // Device is fully unfolded → using internal (main) screen
-                                Log.d("MainActivity", "Foldable device detected: FLAT (unfolded)")
-                                true
-                            }
-                            FoldingFeature.State.HALF_OPENED -> {
-                                // Device is partially folded (like laptop mode)
-                                Log.d("MainActivity", "Foldable device detected: HALF_OPENED")
-                                true
-                            }
-                            else -> {
-                                Log.d("MainActivity", "Foldable device detected: ${foldingFeature.state}")
-                                false
+                    // Before there were slots a hinge that was flat or half open meant the
+                    // landscape cells, whatever the screen size. A flip phone is open and held
+                    // upright then, so that is the arrangement it has in its landscape cells.
+                    val open = folds.any {
+                        it.state == FoldingFeature.State.FLAT || it.state == FoldingFeature.State.HALF_OPENED
+                    }
+                    // (A big screen that is not known to fold yet is not a flip phone.)
+                    val smallScreen = resources.configuration.smallestScreenWidthDp < LayoutSlot.INNER_MIN_SMALLEST_WIDTH_DP
+                    if (open && smallScreen && currentSlot() == LayoutSlot.COVER_PORTRAIT &&
+                        !prefs.getBoolean(KEY_FLIP_CELLS_MIGRATED, false)
+                    ) {
+                        desktopIcons.forEach { icon ->
+                            if (icon.landscapeGridIndex != null) {
+                                icon.portraitGridIndex = icon.landscapeGridIndex
+                                icon.portraitPage = icon.landscapePage
                             }
                         }
-                    } else {
-                        // No folding feature detected - this is a regular phone or tablet
-                        // Don't override orientation for tablets/large phones
-                        // Only actual foldables with a hinge should trigger landscape mode in portrait
-                        isFoldableUnfolded = false
-                        Log.d("MainActivity", "No folding feature detected - using device orientation")
+                        prefs.edit { putBoolean(KEY_FLIP_CELLS_MIGRATED, true) }
+                        changed = true
                     }
 
-                    // If state changed, refresh desktop layout
-                    if (previousState != isFoldableUnfolded) {
-                        Log.d("MainActivity", "Foldable state changed from $previousState to $isFoldableUnfolded - refreshing desktop")
-                        runOnUiThread {
-                            refreshDesktopIcons()
-                        }
+                    // The first moment this device is known to be a foldable: whatever the
+                    // inner cells hold was put there by reflow in this session. One with a
+                    // hinge sensor was known all along and has had its layout carried over.
+                    val knownBefore = FoldState.isFoldable(this@MainActivity)
+                    if (FoldState.markFoldSeen(this@MainActivity) && !knownBefore) {
+                        migrateIconsToFoldSlots(force = true)
+                        prefs.edit { putBoolean(KEY_FOLD_SLOTS_MIGRATED, true) }
+                        val slot = currentSlot()
+                        if (slot.profile != lastLayoutSlot?.profile) screenProfileChanged = true
+                        lastLayoutSlot = slot
+                        changed = true
+                    }
+
+                    if (changed) {
+                        saveDesktopIcons()
+                        arrangeDesktopWhenSettled(5)
                     }
                 }
         }
     }
 
     /**
-     * Get current screen orientation
-     * Returns LANDSCAPE if:
-     * - Device is in landscape orientation, OR
-     * - Device is a foldable/tablet with large screen active
+     * Get current screen orientation: landscape only when the screen really is wider than tall.
+     * Where an icon sits is decided by [currentSlot], which also knows which screen it is.
      */
     private fun getCurrentOrientation(): ScreenOrientation {
-        // Check if in landscape orientation
-        if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-            return ScreenOrientation.LANDSCAPE
-        }
-
-        // Check if foldable is unfolded or if it's a large screen device
-        return if (isFoldableUnfolded) {
+        return if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
             ScreenOrientation.LANDSCAPE
         } else {
             ScreenOrientation.PORTRAIT
         }
     }
+
+    /** The layout slot of the screen and orientation the window is in right now. */
+    private fun currentSlot(): LayoutSlot = FoldState.slot(this)
 
     /**
      * Calculate dynamic number of columns based on screen width and orientation
@@ -13000,20 +13013,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             if (icon.id in skipIds) return@forEach
 
             // Check if icon needs migration (has no grid indices)
-            if (icon.portraitGridIndex == null && icon.landscapeGridIndex == null) {
+            if (LayoutSlot.entries.all { icon.cell(it) == null }) {
                 // Convert x/y to grid index for current orientation
                 val gridIndex = convertXYToGridIndex(icon.x, icon.y, currentOrientation)
 
-                when (currentOrientation) {
-                    ScreenOrientation.PORTRAIT -> {
-                        icon.portraitGridIndex = gridIndex
-                        Log.d("MainActivity", "Migrated icon ${icon.name} from x/y to portrait grid index $gridIndex")
-                    }
-                    ScreenOrientation.LANDSCAPE -> {
-                        icon.landscapeGridIndex = gridIndex
-                        Log.d("MainActivity", "Migrated icon ${icon.name} from x/y to landscape grid index $gridIndex")
-                    }
-                }
+                icon.setCell(currentSlot(), gridIndex)
+                Log.d("MainActivity", "Migrated icon ${icon.name} from x/y to ${currentSlot()} grid index $gridIndex")
                 migrationCount++
             }
         }
@@ -13041,10 +13046,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             }
 
             // Get grid index for current orientation
-            val gridIndex = when (currentOrientation) {
-                ScreenOrientation.PORTRAIT -> icon.portraitGridIndex
-                ScreenOrientation.LANDSCAPE -> icon.landscapeGridIndex
-            }
+            val gridIndex = icon.cell(currentSlot())
 
             if (gridIndex != null) {
                 // Convert grid index to screen position
@@ -13063,28 +13065,47 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /**
+     * True once the desktop container has the size of the window. After a fold or a turn the
+     * window changes first and the container follows on its next layout pass; insets take a
+     * little off the container, the other screen of a foldable a lot.
+     */
+    private fun isLayoutSettled(): Boolean {
+        val width = desktopContainer.width
+        val height = desktopContainer.height
+        if (width <= 0 || height <= 0) return false
+        val (windowWidth, windowHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            Pair(bounds.width(), bounds.height())
+        } else {
+            Pair(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        }
+        // Nearly square screens pass the size check with the old shape, so the way round counts too
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        return Math.abs(width - windowWidth) <= windowWidth * 0.12 &&
+            Math.abs(height - windowHeight) <= windowHeight * 0.12 &&
+            (width > height) == landscape
+    }
+
+    /**
      * Auto-assign grid indices to icons that don't have position in current orientation, or
      * whose cell is past the end of this orientation's grid - a desktop filled in portrait has
      * more cells than the same desktop sideways. Each goes in the first free cell of its own
      * desktop or, when that one is full in this orientation, of the first desktop after it
      * with room. Only this orientation's page changes, so turning back finds the other as left.
      */
-    private fun reflowIconsWithoutPosition() {
+    private fun reflowIconsWithoutPosition(settled: Boolean = isLayoutSettled()) {
         val currentOrientation = getCurrentOrientation()
         val capacity = calculateGridColumns(currentOrientation) * calculateGridRows(currentOrientation)
-        // Straight after a rotation the container can still have its old shape, and a grid
-        // measured on that would send icons to other desktops for good: only then is the end
-        // of the grid taken on trust.
-        val gridIsCurrent = desktopContainer.width > 0 && desktopContainer.height > 0 &&
-            (desktopContainer.width > desktopContainer.height) ==
-            (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        // Straight after a rotation or a fold the container can still have its old shape, and
+        // a grid measured on that would send icons to other desktops for good: only once it
+        // has settled is the end of the grid taken on trust.
 
         val onDesktop = desktopIcons.filter { it.parentFolderId == null }
 
         // Get icons that need reflow (no grid index for current orientation, or off its grid)
         val iconsToReflow = onDesktop.filter { icon ->
             val gridIndex = gridIndexOf(icon)
-            gridIndex == null || (gridIsCurrent && gridIndex >= capacity)
+            gridIndex == null || (settled && gridIndex >= capacity)
         }
 
         if (iconsToReflow.isEmpty()) {
@@ -13108,7 +13129,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 val taken = occupiedIndices.getOrPut(page) { mutableSetOf() }
                 nextIndex = 0
                 while (taken.contains(nextIndex)) nextIndex++
-                if (!gridIsCurrent || nextIndex < capacity) break
+                if (!settled || nextIndex < capacity) break
                 page++
             }
             if (page != icon.page) {
@@ -13117,11 +13138,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             }
 
             // Assign this index
-            when (currentOrientation) {
-                ScreenOrientation.PORTRAIT -> icon.portraitGridIndex = nextIndex
-                ScreenOrientation.LANDSCAPE -> icon.landscapeGridIndex = nextIndex
-            }
-            Log.d("MainActivity", "Auto-assigned $currentOrientation grid index $nextIndex on desktop ${page + 1} to ${icon.name}")
+            icon.setCell(currentSlot(), nextIndex)
+            Log.d("MainActivity", "Auto-assigned ${currentSlot()} grid index $nextIndex on desktop ${page + 1} to ${icon.name}")
 
             // Convert to screen position
             val (row, col) = convertIndexToPosition(nextIndex, currentOrientation)
@@ -13150,10 +13168,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** The icon's grid cell in the current orientation, if it has one. */
-    private fun gridIndexOf(icon: DesktopIcon): Int? = when (getCurrentOrientation()) {
-        ScreenOrientation.PORTRAIT -> icon.portraitGridIndex
-        ScreenOrientation.LANDSCAPE -> icon.landscapeGridIndex
-    }
+    private fun gridIndexOf(icon: DesktopIcon): Int? = icon.cell(currentSlot())
 
     // ========== DESKTOPS (HOME SCREENS) ==========
     //
@@ -13165,16 +13180,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     /** The desktop an icon is on in the current orientation. */
     private var DesktopIcon.page: Int
-        get() = when (getCurrentOrientation()) {
-            ScreenOrientation.PORTRAIT -> portraitPage
-            ScreenOrientation.LANDSCAPE -> landscapePage
-        }
-        set(value) {
-            when (getCurrentOrientation()) {
-                ScreenOrientation.PORTRAIT -> portraitPage = value
-                ScreenOrientation.LANDSCAPE -> landscapePage = value
-            }
-        }
+        get() = pageIn(currentSlot())
+        set(value) = setPageIn(currentSlot(), value)
 
     private fun setupDesktopPages() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -13283,9 +13290,15 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         val onDesktop = desktopIcons.filter { it.parentFolderId == null }
         val used = sortedSetOf<Int>()
-        onDesktop.forEach {
-            used.add(it.portraitPage)
-            used.add(it.landscapePage)
+        // Only the slots this device can show: the inner ones of a phone are never written
+        // and would keep an empty first desktop alive
+        val shownSlots = if (FoldState.isFoldable(this)) {
+            LayoutSlot.entries
+        } else {
+            listOf(LayoutSlot.COVER_PORTRAIT, LayoutSlot.COVER_LANDSCAPE)
+        }
+        onDesktop.forEach { icon ->
+            shownSlots.forEach { used.add(icon.pageIn(it)) }
         }
         if (::desktopWidgetManager.isInitialized) used.addAll(desktopWidgetManager.usedPages())
 
@@ -13294,9 +13307,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val closedUp = used.withIndex().any { (index, page) -> index != page }
         if (closedUp) {
             Log.d("MainActivity", "Closing up empty desktops; in use: $used")
-            onDesktop.forEach {
-                it.portraitPage = renumber(it.portraitPage)
-                it.landscapePage = renumber(it.landscapePage)
+            onDesktop.forEach { icon ->
+                LayoutSlot.entries.forEach { icon.setPageIn(it, renumber(icon.pageIn(it))) }
             }
             if (::desktopWidgetManager.isInitialized) desktopWidgetManager.renumberPages(renumber)
             currentDesktopPage = renumber(currentDesktopPage)
@@ -13366,24 +13378,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /**
-     * Puts [icon] on desktop [page] in both orientations, in the first free cell for this one;
-     * the other orientation finds it a cell when the phone is turned.
+     * Puts [icon] on desktop [page] in every layout, in the first free cell for this one; the
+     * others find it a cell when the phone is turned or unfolded.
      */
     private fun placeOnDesktopPage(icon: DesktopIcon, page: Int) {
-        icon.portraitPage = page
-        icon.landscapePage = page
-        icon.portraitGridIndex = null
-        icon.landscapeGridIndex = null
+        icon.setPageEverywhere(page)
+        icon.clearCells()
         val taken = desktopIcons
             .filter { it !== icon && it.parentFolderId == null && it.page == page }
             .mapNotNull { gridIndexOf(it) }
             .toSet()
         var index = 0
         while (index in taken) index++
-        when (getCurrentOrientation()) {
-            ScreenOrientation.PORTRAIT -> icon.portraitGridIndex = index
-            ScreenOrientation.LANDSCAPE -> icon.landscapeGridIndex = index
-        }
+        icon.setCell(currentSlot(), index)
     }
 
     /**
@@ -13434,12 +13441,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Past the last desktop makes a new one, unless that leaves an empty one behind
         if (target >= visibleDesktopPageCount() && isDesktopPageEmpty(currentDesktopPage, except = icon)) return false
         Helpers.performHapticFeedback(this)
-        icon.portraitPage = target
-        icon.landscapePage = target
+        icon.setPageEverywhere(target)
         // Its cells were on the desktop it left; the drop picks one here, and the other
-        // orientation finds one when the phone is turned
-        icon.portraitGridIndex = null
-        icon.landscapeGridIndex = null
+        // layouts find one when the phone is turned or unfolded
+        icon.clearCells()
         iconCarriedAcrossPages = iconView
         goToDesktopPage(target)
         return true
@@ -13614,10 +13619,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             val view = desktopIconViews.find { it.getDesktopIcon() == icon }
             if (view != null && view != iconView && view.parent != null && view.isVisible) {
                 // Get grid index for current orientation
-                val gridIndex = when (currentOrientation) {
-                    ScreenOrientation.PORTRAIT -> icon.portraitGridIndex
-                    ScreenOrientation.LANDSCAPE -> icon.landscapeGridIndex
-                }
+                val gridIndex = icon.cell(currentSlot())
 
                 if (gridIndex != null) {
                     occupiedIndices.add(gridIndex)
@@ -13649,16 +13651,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             icon.y = newY
 
             // Save grid index for current orientation
-            when (currentOrientation) {
-                ScreenOrientation.PORTRAIT -> {
-                    icon.portraitGridIndex = nearestIndex
-                    Log.d("MainActivity", "Snapped ${icon.name} to portrait grid index $nearestIndex (row=$row, col=$col)")
-                }
-                ScreenOrientation.LANDSCAPE -> {
-                    icon.landscapeGridIndex = nearestIndex
-                    Log.d("MainActivity", "Snapped ${icon.name} to landscape grid index $nearestIndex (row=$row, col=$col)")
-                }
-            }
+            icon.setCell(currentSlot(), nearestIndex)
+            Log.d("MainActivity", "Snapped ${icon.name} to ${currentSlot()} grid index $nearestIndex (row=$row, col=$col)")
         }
     }
 
@@ -14038,28 +14032,79 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
 
-        val newOrientation = getCurrentOrientation()
-        Log.d("MainActivity", "Configuration changed to: $newOrientation")
+        // Not every foldable owns up to a hinge. The second screen size gives it away, and the
+        // inner cells are then filled from the arrangement the big screen has had so far.
+        if (FoldState.noteScreenSize(this, newConfig.smallestScreenWidthDp)) {
+            migrateIconsToFoldSlots(force = true)
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit { putBoolean(KEY_FOLD_SLOTS_MIGRATED, true) }
+            saveDesktopIcons()
+        }
+
+        val slot = FoldState.slot(this, newConfig)
+        Log.d("MainActivity", "Configuration changed to: $slot")
+
+        // An icon being dragged or a menu being open belongs to the screen that was just left
+        if (slot != lastLayoutSlot) {
+            if (slot.profile != lastLayoutSlot?.profile) screenProfileChanged = true
+            lastLayoutSlot = slot
+            onDesktopIconDragEnded()
+            exitIconMoveMode()
+            hideContextMenu()
+            if (isStartMenuVisible) hideStartMenu()
+        }
 
         // The wallpaper and any open floating windows re-fit themselves via OnLayoutChangeListeners
         // (see applyWallpaperDrawable and WindowsDialog.setupDialogLayout) once their views are
         // re-laid-out for the new size, so neither needs handling here.
 
-        // Post to ensure container has updated dimensions
+        arrangeDesktopWhenSettled(5)
+    }
+
+    /**
+     * The configuration arrives before or after the container has been laid out for it, so
+     * icons are only rearranged and saved once the container has the new window's size. If it
+     * hasn't after [passesLeft] layout passes they are put where they belong without moving
+     * any to another desktop, and nothing is saved.
+     */
+    private fun arrangeDesktopWhenSettled(passesLeft: Int) {
         desktopContainer.post {
+            val settled = isLayoutSettled()
+            if (!settled && passesLeft > 0) {
+                desktopContainer.doOnNextLayout { arrangeDesktopWhenSettled(passesLeft - 1) }
+                desktopContainer.requestLayout()
+                return@post
+            }
+
             // Position icons based on grid indices for new orientation
             positionIconsFromGridIndices()
 
+            // Clippy and Quick Glance keep a spot per screen. Turning the phone leaves them
+            // where they are; changing screens puts them on the new one's spot, and in any
+            // case inside it.
+            if (screenProfileChanged) {
+                screenProfileChanged = false
+                if (::agentView.isInitialized) {
+                    if (agentView.hasSavedPosition()) agentView.restorePosition()
+                    agentView.keepOnDesktop()
+                }
+                if (::quickGlanceWidget.isInitialized) {
+                    if (quickGlanceWidget.hasSavedPosition()) quickGlanceWidget.restorePosition()
+                    quickGlanceWidget.keepOnDesktop()
+                }
+            }
+
             // Reflow any icons without position in new orientation
-            reflowIconsWithoutPosition()
+            reflowIconsWithoutPosition(settled)
 
-            // Save after reflow
-            saveDesktopIcons()
+            if (settled) {
+                // Save after reflow
+                saveDesktopIcons()
 
-            // Force refresh to show new positions
-            desktopContainer.postDelayed({
-                refreshDesktopIcons()
-            }, 100)
+                // Force refresh to show new positions
+                desktopContainer.postDelayed({
+                    refreshDesktopIcons()
+                }, 100)
+            }
         }
     }
 
