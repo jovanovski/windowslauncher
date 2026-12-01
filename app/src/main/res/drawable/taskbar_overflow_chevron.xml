@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The double arrow a toolbar shows when it has more on it than fits. Tinted by the taskbar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="8dp"
+    android:height="8dp"
+    android:viewportWidth="8"
+    android:viewportHeight="8">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M0,1 H1.5 L4,4 L1.5,7 H0 L2.5,4 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,1 H5.5 L8,4 L5.5,7 H4 L6.5,4 Z" />
+</vector>

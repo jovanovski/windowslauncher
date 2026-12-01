@@ -55,6 +55,7 @@ import androidx.recyclerview.widget.RecyclerView
 import rocks.gorjan.gokixp.databinding.ActivityMainBinding
 import rocks.gorjan.gokixp.fold.FoldState
 import rocks.gorjan.gokixp.fold.LayoutSlot
+import rocks.gorjan.gokixp.taskbar.TaskbarPlateLayout
 import java.text.SimpleDateFormat
 import java.util.*
 import com.google.gson.Gson
@@ -262,6 +263,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     /** The Windows 7 superbar's pins; null under every other theme. */
     var win7TaskbarPins: Win7TaskbarPins? = null
         private set
+
+    /** Title plates for open programs on the taskbar of a foldable's inner screen. */
+    private val taskbarPlates = TaskbarPlateLayout(this)
     private var iconInMoveMode: DesktopIconView? = null
     private val customIconMappings = mutableMapOf<String, String>() // packageName -> customIconPath
     private val customNameMappings = mutableMapOf<String, String>() // packageName -> customName
@@ -1430,6 +1434,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     Log.d("MainActivity", "Taskbar empty space clicked!")
                     if (isTapTaskbarToSearchEnabled()) launchWebSearch()
                 }
+                (taskbarEmptySpace as? LinearLayout)?.let { taskbarPlates.attach(it) }
             } catch (e: Exception) {
                 Log.w("MainActivity", "Failed to set up taskbar empty space click handler: ${e.message}")
             }
@@ -4933,6 +4938,18 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             windowsDialog.setContextMenuView(contextMenu)
             floatingWindowManager.showWindow(windowsDialog)
             setCursorNormal()
+        }
+    }
+
+    // Every program started from the launcher, whichever list or icon it came from, ends up here
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        super.startActivityForResult(intent, requestCode, options)
+        // getLaunchIntentForPackage prefers an app's INFO entry (WhatsApp, Photos) over its LAUNCHER one
+        val launch = intent.hasCategory(Intent.CATEGORY_LAUNCHER) || intent.hasCategory(Intent.CATEGORY_INFO)
+        if (intent.action == Intent.ACTION_MAIN && launch) {
+            val pkg = intent.component?.packageName ?: intent.`package`
+            if (pkg != null && pkg != packageName) taskbarPlates.appLaunched(pkg)
         }
     }
 
@@ -11041,6 +11058,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
             // Re-initialize taskbar elements and event handlers
             initializeTaskbarElements()
+
+            // The plates for programs still running belong on the new taskbar too
+            findViewById<LinearLayout>(R.id.taskbar_empty_space)?.let { taskbarPlates.attach(it) }
         }
     }
 
@@ -14074,6 +14094,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 return@post
             }
 
+            // The taskbar switches between compact buttons and plates with the screen
+            taskbarPlates.relayout()
+
             // Position icons based on grid indices for new orientation
             positionIconsFromGridIndices()
 
@@ -15418,6 +15441,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             // Then remove any desktop icons for the uninstalled app - through the shared
             // routine, so icons filed inside folders go with the ones on the wall.
             removeDesktopIconsForPackage(packageName)
+
+            taskbarPlates.appRemoved(packageName)
         }
     }
     
@@ -15826,6 +15851,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
 
         notifyThemeChanged(AppTheme.Windows7)
+    }
+
+    /** A one-item menu for a taskbar plate, opened from where the plate is. */
+    fun showTaskbarPlateMenu(items: List<ContextMenuItem>, x: Float, y: Float) {
+        showWin7Menu(items, x, y)
     }
 
     /** Shows a menu the way the other menus here do, so a tap elsewhere closes it. */
