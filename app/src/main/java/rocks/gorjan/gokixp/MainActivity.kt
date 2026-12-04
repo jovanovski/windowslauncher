@@ -9631,16 +9631,20 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Each size is program_wmp_*'s fixed size plus that theme's chrome, so the screenshot
         // isn't shrunk out from under the controls laid over it. 3.1 shares the 98 layout but
         // has a thicker frame (5dp all round, 19dp caption) than 98's (2dp, 18dp caption).
-        // It is also the smallest size: the picture can only grow (see WmpSkin).
-        val (widthDp, heightDp) = when {
+        // It is also the smallest size, except on a screen narrower than that (see WmpLayout).
+        val (normalWidthDp, normalHeightDp) = when {
             themeManager.isWin31Theme() -> 292 to 421
             themeManager.isClassicTheme() -> 286 to 414
             themeManager.isAeroTheme() -> 384 to 284
             else -> 384 to 262
         }
-        // setWindowSize adds Windows 7's thicker frame by itself, the minimum has to include it.
+        // setWindowSize adds Windows 7's thicker frame by itself, the rest has to include it.
         val isWindows7 = themeManager.getSelectedTheme() is AppTheme.Windows7
-        windowsDialog.setMinimumWindowSize(widthDp + if (isWindows7) 8 else 0, heightDp + if (isWindows7) 6 else 0)
+        val extraWidthDp = if (isWindows7) 8 else 0
+        val extraHeightDp = if (isWindows7) 6 else 0
+        val widthDp = minOf(normalWidthDp, resources.configuration.screenWidthDp - extraWidthDp)
+        val heightDp = normalHeightDp * widthDp / normalWidthDp
+        windowsDialog.setMinimumWindowSize(widthDp + extraWidthDp, heightDp + extraHeightDp)
         windowsDialog.setContentView(contentView)
         windowsDialog.setWindowSize(widthDp, heightDp)
         windowsDialog.setMaximizable(true)
