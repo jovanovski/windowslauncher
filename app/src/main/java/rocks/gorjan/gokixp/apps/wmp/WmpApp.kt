@@ -60,8 +60,8 @@ class WmpApp(
     private var originalLayoutParams: android.view.ViewGroup.LayoutParams? = null
     private var originalIndex: Int = -1
     private var fullscreenContainer: android.widget.FrameLayout? = null
-    private var onBackPressedCallback: androidx.activity.OnBackPressedCallback? = null
     private var playWhenPrepared = true
+    private var resumeAt = 0
 
     /**
      * Initialize the app UI
@@ -278,11 +278,18 @@ class WmpApp(
             tabView?.translationX = 0f
 
             playWhenPrepared = true
+            resumeAt = 0
             videoView?.apply {
                 setVideoURI(android.net.Uri.parse(video.uri))
                 setOnPreparedListener { mediaPlayer ->
                     // Disable looping
                     mediaPlayer.isLooping = false
+
+                    if (resumeAt > 0) {
+                        // VideoView's own seekTo would go back to the last key frame
+                        mediaPlayer.seekTo(resumeAt.toLong(), android.media.MediaPlayer.SEEK_CLOSEST)
+                        resumeAt = 0
+                    }
 
                     // Start playback, unless a paused video only moved to or from the full screen
                     if (playWhenPrepared) {
@@ -540,10 +547,9 @@ class WmpApp(
      * with its surface and opens the video again afterwards, from the start unless told otherwise.
      */
     private fun keepPlace(video: VideoView, move: () -> Unit) {
-        val position = video.currentPosition
+        resumeAt = video.currentPosition
         playWhenPrepared = video.isPlaying
         move()
-        video.seekTo(position)
     }
 
     /**
@@ -650,6 +656,13 @@ class WmpApp(
         }
     }
 
+    /** Back leaves the full screen. True when it did, false when the window itself is meant. */
+    fun onBackPressed(): Boolean {
+        if (!isFullscreen) return false
+        exitFullscreen()
+        return true
+    }
+
     /**
      * Enter fullscreen mode
      */
@@ -719,15 +732,6 @@ class WmpApp(
                 )
             }
 
-            // Set up back press handler
-            val componentActivity = activity as? androidx.activity.ComponentActivity
-            onBackPressedCallback = object : androidx.activity.OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    exitFullscreen()
-                }
-            }
-            componentActivity?.onBackPressedDispatcher?.addCallback(onBackPressedCallback!!)
-
             isFullscreen = true
         }
     }
@@ -757,10 +761,6 @@ class WmpApp(
                 activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
             }
 
-            // Remove back press callback
-            onBackPressedCallback?.remove()
-            onBackPressedCallback = null
-
             isFullscreen = false
         }
     }
@@ -789,8 +789,6 @@ class WmpApp(
         selectedVideoIndex = -1
 
         // Clean up fullscreen state
-        onBackPressedCallback?.remove()
-        onBackPressedCallback = null
         fullscreenContainer = null
         originalParent = null
         originalLayoutParams = null

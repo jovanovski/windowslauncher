@@ -4396,6 +4396,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     desktopDestroyer?.onBackPressed() == true -> {
                         Log.d("MainActivity", "Back pressed (modern): handled by Desktop Destroyer")
                     }
+                    wmpAppInstance?.onBackPressed() == true -> {
+                        Log.d("MainActivity", "Back pressed: Media Player left the full screen")
+                    }
                     isStartMenuVisible -> {
                         // If start menu is open, close it
                         Log.d("MainActivity", "Back pressed (modern): closing start menu")
@@ -13558,6 +13561,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             }
             desktopDestroyer?.onBackPressed() == true -> {
                 Log.d("MainActivity", "Back pressed (legacy): handled by Desktop Destroyer")
+            }
+            wmpAppInstance?.onBackPressed() == true -> {
+                Log.d("MainActivity", "Back pressed: Media Player left the full screen")
             }
             isStartMenuVisible -> {
                 // If start menu is open, close it
