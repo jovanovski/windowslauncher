@@ -760,6 +760,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_MM2_CARS_VISIBLE = "mm2_cars_visible"
         private const val KEY_TASKBAR_HEIGHT_OFFSET = "taskbar_height_offset"
         private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
+        /** Followed by the percentage, see [DesktopArrangement]. */
+        private const val KEY_DESKTOP_ICONS_AT_SIZE = "desktop_icons_at_"
         /** The largest Start menu with its margins, see start_menu in activity_main.xml. */
         private const val START_MENU_WIDTH_DP = 417
         private const val START_MENU_HEIGHT_DP = 670
@@ -15773,9 +15775,16 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun applyUiScaleIfChanged(percent: Int) {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val newPercent = UiScale.clamp(percent)
-        if (newPercent == UiScale.clamp(prefs.safeGetInt(KEY_UI_SCALE_PERCENT, UiScale.DEFAULT_PERCENT))) return
+        val oldPercent = UiScale.clamp(prefs.safeGetInt(KEY_UI_SCALE_PERCENT, UiScale.DEFAULT_PERCENT))
+        if (newPercent == oldPercent) return
+        val icons = prefs.getString(KEY_DESKTOP_ICONS, null)
+        val remembered = prefs.getString(KEY_DESKTOP_ICONS_AT_SIZE + newPercent, null)
         prefs.edit {
             putInt(KEY_UI_SCALE_PERCENT, newPercent)
+            if (icons != null) {
+                putString(KEY_DESKTOP_ICONS_AT_SIZE + oldPercent, icons)
+                if (remembered != null) putString(KEY_DESKTOP_ICONS, DesktopArrangement.restore(icons, remembered))
+            }
             // Remembered window sizes are in pixels and would crop windows drawn at the new size
             remove("window_states")
         }
