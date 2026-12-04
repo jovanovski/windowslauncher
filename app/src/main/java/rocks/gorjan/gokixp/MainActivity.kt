@@ -5881,7 +5881,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun showIconSelectionDialog(
         iconView: DesktopIconView? = null,
         folderIcon: DesktopIcon? = null,
-        folderDialog: WindowsDialog? = null
+        folderDialog: WindowsDialog? = null,
+        explorerFolder: File? = null,
+        onExplorerFolderChanged: (() -> Unit)? = null
     ) {
         // Create Windows-style dialog with correct theme from start
         val windowsDialog = createThemedWindowsDialog()
@@ -5926,6 +5928,16 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val desktopIcon = iconView?.getDesktopIcon() ?: folderIcon
 
         // Add default icon immediately
+        if (explorerFolder != null) {
+            ContextCompat.getDrawable(this, themeManager.getFolderIconRes(selectedTheme))?.let { folderDefault ->
+                initialIcons.add(CustomIconItem(
+                    name = "Default",
+                    drawable = createSquareDrawable(folderDefault),
+                    isDefault = true,
+                    filePath = "default"
+                ))
+            }
+        }
         desktopIcon?.let { icon ->
             val defaultIcon = loadAppIcon(icon.packageName)
             if (defaultIcon != null) {
@@ -5941,6 +5953,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         // Applies an icon path ("default", a bundled asset, or an imported image) and closes the window
         fun applyChosenIcon(iconPath: String) {
+            if (explorerFolder != null) {
+                setExplorerFolderIcon(explorerFolder, iconPath)
+                onExplorerFolderChanged?.invoke()
+                floatingWindowManager.removeWindow(windowsDialog)
+                return
+            }
             val packageName = desktopIcon?.packageName ?: ""
 
             // Apply the custom icon immediately
@@ -6823,6 +6841,65 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 if (file.delete()) Log.d("MainActivity", "Removed unused imported icon: ${file.name}")
             }
         }
+    }
+
+    /**
+     * The icon the user gave a folder in the explorer, or null for the standard one. Unless
+     * [loadIfMissing] the answer comes from the bitmap cache only, so a list can ask for it
+     * on the main thread; the explorer loads them with it set from its own worker thread.
+     */
+    fun getExplorerFolderIcon(dir: File, loadIfMissing: Boolean = false): Drawable? {
+        val iconPath = customIconMappings[rocks.gorjan.gokixp.apps.explorer.FolderIconKeys.keyFor(dir.absolutePath)]
+            ?: return null
+        val cacheKey = "custom_dir_$iconPath"
+        iconBitmapCache.get(cacheKey)?.let { return it.toDrawable(resources) }
+        if (!loadIfMissing) return null
+        return try {
+            loadIconFromPath(iconPath)?.let { createSquareDrawable(it, cacheKey) }
+        } catch (e: Exception) {
+            // The image is gone: the folder shows the standard icon
+            null
+        }
+    }
+
+    /** Stores the icon picked for an explorer folder in this theme's icon map ("default" clears it). */
+    private fun setExplorerFolderIcon(dir: File, iconPath: String) {
+        val key = rocks.gorjan.gokixp.apps.explorer.FolderIconKeys.keyFor(dir.absolutePath)
+        if (iconPath == "default") customIconMappings.remove(key) else customIconMappings[key] = iconPath
+        saveCustomIconMappings()
+        pruneUnusedImportedIcons()
+    }
+
+    /** Opens Change Icon for an explorer folder; [onChanged] runs once an icon is picked. */
+    fun showExplorerFolderIconDialog(dir: File, onChanged: () -> Unit) {
+        showIconSelectionDialog(explorerFolder = dir, onExplorerFolderChanged = onChanged)
+    }
+
+    /** Folder icons follow a folder that was renamed or moved, in every theme's map. */
+    fun moveExplorerFolderIcons(from: File, to: File) {
+        rewriteExplorerFolderIcons {
+            rocks.gorjan.gokixp.apps.explorer.FolderIconKeys.move(it, from.absolutePath, to.absolutePath)
+        }
+    }
+
+    /** Folder icons go with a deleted folder and the folders in it, in every theme's map. */
+    fun dropExplorerFolderIcons(dir: File) {
+        rewriteExplorerFolderIcons {
+            rocks.gorjan.gokixp.apps.explorer.FolderIconKeys.remove(it, dir.absolutePath)
+        }
+    }
+
+    private fun rewriteExplorerFolderIcons(rewrite: (String) -> String) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit {
+            for (theme in AppTheme.all()) {
+                val stored = prefs.getString(theme.customIconsKey, null) ?: continue
+                val rewritten = rewrite(stored)
+                if (rewritten != stored) putString(theme.customIconsKey, rewritten)
+            }
+        }
+        loadCustomIconMappings()
+        pruneUnusedImportedIcons()
     }
 
     /**
@@ -11936,6 +12013,18 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             },
             getSystemAppsList = {
                 getSystemAppsList().map { Pair(it.exeName, it.packageName) }
+            },
+            getFolderIcon = { dir, loadIfMissing ->
+                getExplorerFolderIcon(dir, loadIfMissing)
+            },
+            onChangeFolderIcon = { dir, onChanged ->
+                showExplorerFolderIconDialog(dir, onChanged)
+            },
+            onFolderMoved = { from, to ->
+                moveExplorerFolderIcons(from, to)
+            },
+            onFolderDeleted = { dir ->
+                dropExplorerFolderIcons(dir)
             }
         )
 

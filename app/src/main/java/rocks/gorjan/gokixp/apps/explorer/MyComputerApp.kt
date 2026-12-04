@@ -33,7 +33,11 @@ class MyComputerApp(
     private val onShowConfirmDialog: (String, String, () -> Unit) -> Unit,
     private val onLaunchSystemApp: (String) -> Unit,
     private val getSystemAppIcon: (String) -> android.graphics.drawable.Drawable?,
-    private val getSystemAppsList: () -> List<Pair<String?, String>>  // Returns list of (name, packageName)
+    private val getSystemAppsList: () -> List<Pair<String?, String>>,  // Returns list of (name, packageName)
+    private val getFolderIcon: (File, Boolean) -> android.graphics.drawable.Drawable? = { _, _ -> null },
+    private val onChangeFolderIcon: (File, () -> Unit) -> Unit = { _, _ -> },
+    private val onFolderMoved: (File, File) -> Unit = { _, _ -> },
+    private val onFolderDeleted: (File) -> Unit = { _ -> }
 ) {
     companion object {
         private const val TAG = "MyComputerApp"
@@ -343,8 +347,20 @@ class MyComputerApp(
         // Update window title
         onUpdateWindowTitle(displayName)
 
-        // Update folder icons (both small and large)
-        // Use My Computer icon when at root, otherwise use folder icon
+        updateFolderIcons()
+    }
+
+    /**
+     * Update the folder icons (both small and large)
+     * Use My Computer icon when at root, otherwise the folder's own icon or the theme's
+     */
+    private fun updateFolderIcons() {
+        val own = currentPath?.takeIf { !isInWindowsFolder }?.let { getFolderIcon(it, false) }
+        if (own != null) {
+            folderIconSmall?.setImageDrawable(own)
+            folderIconLarge?.setImageDrawable(own)
+            return
+        }
         val iconRes = if (currentPath == null) {
             themeManager.getMyComputerIcon()
         } else {
@@ -423,6 +439,13 @@ class MyComputerApp(
                     listOf(FileSystemItem.createParentLink(currentPath!!)) + items
                 } else items
 
+                // Folders may carry icons of their own: decode them here, not while the list scrolls
+                if (currentPath != null && !isInWindowsFolder) {
+                    getFolderIcon(currentPath!!, true)
+                    listed.filter { it.isDirectory && !it.isVirtualFolder && !it.isParentLink }
+                        .forEach { getFolderIcon(it.file, true) }
+                }
+
                 // Update UI on main thread
                 (context as? android.app.Activity)?.runOnUiThread {
                     try {
@@ -443,12 +466,14 @@ class MyComputerApp(
                             },
                             getShortcutIcon = { packageName ->
                                 getCachedSystemAppIcon(packageName)
-                            }
+                            },
+                            getFolderIcon = { dir -> getFolderIcon(dir, false) }
                         )
 
                         // Store reference to adapter
                         currentAdapter = adapter
                         folderIconsGrid?.adapter = adapter
+                        if (!isWin31) updateFolderIcons()
 
                         // Update item count
                         explorerNumberOfItems?.text = if (isWin31) {
@@ -702,6 +727,22 @@ class MyComputerApp(
             )
         }
 
+        if (item.isDirectory) {
+            menuItems.add(
+                rocks.gorjan.gokixp.ContextMenuItem(
+                    title = "Change Icon",
+                    isEnabled = true,
+                    action = {
+                        currentAdapter?.clearSelection()
+                        onChangeFolderIcon(file) {
+                            // The reload decodes the new icon on its worker thread
+                            loadDirectoryContents()
+                        }
+                    }
+                )
+            )
+        }
+
         // Separator after Open options
         menuItems.add(rocks.gorjan.gokixp.ContextMenuItem("", isEnabled = false))
 
@@ -786,6 +827,7 @@ class MyComputerApp(
         try {
             val newFolder = File(folder.parent, newName)
             if (folder.renameTo(newFolder)) {
+                onFolderMoved(folder, newFolder)
                 // Refresh the current directory to show the renamed folder
                 loadDirectoryContents()
             } else {
@@ -848,6 +890,7 @@ class MyComputerApp(
         ) {
             try {
                 if (deleteRecursive(folder)) {
+                    onFolderDeleted(folder)
                     // Refresh the current directory to show the folder is gone
                     loadDirectoryContents()
                 } else {
@@ -1016,6 +1059,7 @@ class MyComputerApp(
                 }
                 ClipboardOperation.CUT -> {
                     if (sourceFile.renameTo(destFile)) {
+                        if (destFile.isDirectory) onFolderMoved(sourceFile, destFile)
                         // Clear clipboard after successful cut
                         clipboardFile = null
                         clipboardOperation = null
