@@ -124,6 +124,7 @@ import java.util.concurrent.TimeUnit
 import androidx.core.graphics.toColorInt
 import androidx.core.view.isVisible
 import androidx.core.view.isEmpty
+import androidx.core.view.updateLayoutParams
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.FoldingFeature
 import kotlinx.coroutines.flow.collectLatest
@@ -758,6 +759,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_CHRISTMAS_LIGHTS_MARGIN = "christmas_lights_margin"
         private const val KEY_MM2_CARS_VISIBLE = "mm2_cars_visible"
         private const val KEY_TASKBAR_HEIGHT_OFFSET = "taskbar_height_offset"
+        private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
+        /** The largest Start menu with its margins, see start_menu in activity_main.xml. */
+        private const val START_MENU_WIDTH_DP = 417
+        private const val START_MENU_HEIGHT_DP = 670
         private const val KEY_SHOWN_WELCOME_FOR_VERSION = "shown_welcome_for_version"
         private const val KEY_SYSTEM_TRAY_VISIBLE = "system_tray_visible"
         // The int this used to be: the spinner's position back when the list was
@@ -1147,6 +1152,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        keepStartMenuOnScreen()
 
         // Get SharedPreferences for onCreate initialization
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -3789,8 +3795,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
             // Adjust container to fill available space
             layoutParams.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-            layoutParams.height = availableHeight
-            layoutParams.topMargin = 0
+            layoutParams.height = (availableHeight * startMenuShrink).toInt()
+            layoutParams.topMargin = availableHeight - layoutParams.height
             layoutParams.bottomMargin = 0
 
         } else {
@@ -7787,6 +7793,25 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
         })
 
+        // Set up UI Size slider: 50%..150% in steps of 5. Unlike the sliders above it only takes
+        // effect on OK/Apply, because the density can only change by recreating the activity.
+        val uiScaleSlider = contentView.findViewById<android.widget.SeekBar>(R.id.ui_scale_slider)
+        val uiScaleValue = contentView.findViewById<TextView>(R.id.ui_scale_value)
+        val savedUiScale = UiScale.clamp(prefs.safeGetInt(KEY_UI_SCALE_PERCENT, UiScale.DEFAULT_PERCENT))
+        uiScaleSlider.progress = (savedUiScale - UiScale.MIN_PERCENT) / UiScale.STEP_PERCENT
+        uiScaleValue.text = "$savedUiScale%"
+        var pendingUiScale = savedUiScale
+        uiScaleSlider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                pendingUiScale = UiScale.MIN_PERCENT + progress * UiScale.STEP_PERCENT
+                uiScaleValue.text = "$pendingUiScale%"
+            }
+
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+        })
+
         // Set up Slide Desktop Wallpaper checkbox + duration slider
         val slideWallpaperCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.slide_wallpaper_checkbox)
         val slideWallpaperDurationContainer = contentView.findViewById<LinearLayout>(R.id.slide_wallpaper_duration_container)
@@ -8216,6 +8241,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
             releaseScreensaverPreview()
             floatingWindowManager.removeWindow(windowsDialog)
+            applyUiScaleIfChanged(pendingUiScale)
         }
 
         // Set up Cancel button - close without applying
@@ -8295,6 +8321,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 // Update current wallpaper path after applying
                 selectedWallpaper = null
             }
+
+            applyUiScaleIfChanged(pendingUiScale)
         }
 
         // Show as floating window
@@ -15741,12 +15769,69 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         applyTaskbarHeightOffset(offset)
     }
 
+    // Stored only when it differs from what is running, then recreates so attachBaseContext applies it
+    private fun applyUiScaleIfChanged(percent: Int) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val newPercent = UiScale.clamp(percent)
+        if (newPercent == UiScale.clamp(prefs.safeGetInt(KEY_UI_SCALE_PERCENT, UiScale.DEFAULT_PERCENT))) return
+        prefs.edit {
+            putInt(KEY_UI_SCALE_PERCENT, newPercent)
+            // Remembered window sizes are in pixels and would crop windows drawn at the new size
+            remove("window_states")
+        }
+        recreate()
+    }
+
+    /** How far the Start menu is shrunk to stay on the screen; 1 when it fits. See [keepStartMenuOnScreen]. */
+    private var startMenuShrink = 1f
+
+    /**
+     * The start menus are drawn at fixed sizes that just about fill a phone, so a larger UI size
+     * would push them off the screen. Their container is laid out as if the screen were that much
+     * larger and then scaled back down, which keeps every menu's proportions.
+     */
+    private fun keepStartMenuOnScreen() {
+        val enlargement = UiScale.enlargement(this)
+        if (enlargement <= 1f) return
+        val container = findViewById<View>(R.id.start_menu_container)
+        val screen = container.parent as View
+        container.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            view.pivotX = 0f
+            view.pivotY = view.height.toFloat()
+        }
+        screen.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
+            screen.post {
+                val density = resources.displayMetrics.density
+                startMenuShrink = maxOf(
+                    START_MENU_WIDTH_DP * density / screen.width,
+                    START_MENU_HEIGHT_DP * density / screen.height
+                ).coerceIn(1f, enlargement)
+                container.scaleX = 1 / startMenuShrink
+                container.scaleY = 1 / startMenuShrink
+                container.updateLayoutParams<RelativeLayout.LayoutParams> {
+                    rightMargin = -(screen.width * (startMenuShrink - 1)).toInt()
+                    if (!isKeyboardOpen) topMargin = -((screen.height - bottomMargin) * (startMenuShrink - 1)).toInt()
+                }
+            }
+        }
+    }
+
     override fun attachBaseContext(newBase: Context) {
         val prefs = newBase.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         val selectedTheme = prefs.getString("selected_theme", "Windows XP") ?: "Windows XP"
         val shouldScaleFont = selectedTheme == "Windows Classic" || selectedTheme == "Windows 3.1"
-        if(shouldScaleFont) {
+        val uiScale = UiScale.clamp(prefs.safeGetInt(KEY_UI_SCALE_PERCENT, UiScale.DEFAULT_PERCENT))
+        if (uiScale != UiScale.DEFAULT_PERCENT) {
+            // Only the fields that change: a copy of the whole configuration would freeze the
+            // orientation and size, which the activity handles itself through configChanges.
+            // newBase is the device's own configuration, so repeated recreates never compound.
+            val config = Configuration()
+            config.fontScale = if (shouldScaleFont) 1.05f else 0f // 0 = keep the system setting
+            config.densityDpi = UiScale.densityDpi(newBase.resources.configuration.densityDpi, uiScale)
+            super.attachBaseContext(newBase.createConfigurationContext(config))
+        } else if(shouldScaleFont) {
             val config = Configuration(newBase.resources.configuration)
             config.fontScale = 1.05f // +20%
             val ctx = newBase.createConfigurationContext(config)
