@@ -100,6 +100,8 @@ import rocks.gorjan.gokixp.apps.lights.ChristmasLightsManager
 import rocks.gorjan.gokixp.apps.lights.SnowfallManager
 import rocks.gorjan.gokixp.apps.mm2cars.TaskbarCarsManager
 import rocks.gorjan.gokixp.apps.minesweeper.MinesweeperGame
+import rocks.gorjan.gokixp.apps.commandprompt.CommandPromptApp
+import rocks.gorjan.gokixp.apps.commandprompt.DosEra
 import rocks.gorjan.gokixp.apps.notepad.NotepadApp
 import rocks.gorjan.gokixp.apps.solitare.SolitareGame
 import rocks.gorjan.gokixp.quickglance.QuickGlanceWidget
@@ -670,7 +672,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             "system.pinball", "system.solitare", "system.destroyer"
         )
         private val ACCESSORIES_OWN =
-            listOf("system.clock", "system.internet_explorer", "system.notepad", "system.paint", "system.explorer")
+            listOf(
+                "system.clock", "system.command_prompt", "system.internet_explorer",
+                "system.notepad", "system.paint", "system.explorer"
+            )
         private val ACCESSORIES_PROGRAMS =
             (ACCESSORIES_ENTERTAINMENT + ACCESSORIES_GAMES + ACCESSORIES_OWN).toSet()
 
@@ -1787,6 +1792,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             showNotepadDialog()
         }
 
+        // Register the MS-DOS Prompt, which is the Command Prompt from XP on
+        systemAppActions["system.command_prompt"] = { _ ->
+            showCommandPromptDialog()
+        }
+
         // Register Paint
         systemAppActions["system.paint"] = { appInfo ->
             showPaintDialog()
@@ -1870,6 +1880,16 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 exeName = "notepad.exe",
                 packageName = "system.notepad",
                 icon = createSquareDrawable(notepadDrawable)
+            ))
+        }
+
+        // MS-DOS Prompt / Command Prompt - named and drawn for the shell in force
+        AppCompatResources.getDrawable(this, themeManager.getCommandPromptIcon())?.let {
+            systemApps.add(AppInfo(
+                name = commandPromptEra().windowTitle,
+                exeName = "cmd.exe",
+                packageName = "system.command_prompt",
+                icon = createSquareDrawable(it)
             ))
         }
 
@@ -2447,6 +2467,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 program("Control Panel", R.drawable.win31_control_panel) { openPhoneSettings() },
                 program("Windows Setup", R.drawable.win31_setup) { checkForUpdates(true) },
                 program("About Windows", R.drawable.win31_write) { showWelcomeToWindows() },
+                program("MS-DOS Prompt", R.drawable.win31_msdos) { launchSystemApp("system.command_prompt") },
             ),
             "Accessories" to listOf(
                 program("Paintbrush", R.drawable.win31_paintbrush) { launchSystemApp("system.paint") },
@@ -2595,6 +2616,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 "system.internet_explorer" ->AppCompatResources.getDrawable(this, themeManager.getIEIcon())
                 "system.notepad" ->AppCompatResources.getDrawable(this, themeManager.getNotepadIcon())
                 "system.paint" ->AppCompatResources.getDrawable(this, themeManager.getPaintIcon())
+                "system.command_prompt" -> AppCompatResources.getDrawable(this, themeManager.getCommandPromptIcon())
                 "system.clock" ->AppCompatResources.getDrawable(this, themeManager.getClockIcon())
                 "system.explorer" ->AppCompatResources.getDrawable(this, themeManager.getMyComputerIcon())
                 "system.solitare" ->AppCompatResources.getDrawable(this, themeManager.getSolitareIcon())
@@ -8703,6 +8725,43 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             autoSyncHandler.removeCallbacks(it)
             autoSyncRunnable = null
         }
+    }
+
+    private fun commandPromptEra(): DosEra = when (themeManager.getSelectedTheme()) {
+        AppTheme.Windows31 -> DosEra.DOS31
+        AppTheme.WindowsClassic -> DosEra.WIN98
+        AppTheme.WindowsXP -> DosEra.XP
+        AppTheme.WindowsVista -> DosEra.VISTA
+        AppTheme.Windows7 -> DosEra.WIN7
+    }
+
+    private fun showCommandPromptDialog() {
+        // C: is the shared storage, the same one My Computer shows, so it needs the same permission
+        if (!hasStoragePermission()) {
+            requestStoragePermission()
+            return
+        }
+        val era = commandPromptEra()
+        val windowsDialog = createThemedWindowsDialog()
+        windowsDialog.windowIdentifier = "system.command_prompt"
+        windowsDialog.setTitle(era.windowTitle)
+        windowsDialog.setTaskbarIcon(themeManager.getCommandPromptIcon())
+
+        val programs = getSystemAppsList().mapNotNull { app -> app.exeName?.let { it.lowercase().removeSuffix(".exe") to app.packageName } }.toMap()
+        val app = CommandPromptApp(
+            context = this,
+            era = era,
+            root = android.os.Environment.getExternalStorageDirectory(),
+            programs = programs,
+            launch = { packageName -> runOnUiThread { launchSystemApp(packageName) } },
+            onCloseWindow = { windowsDialog.closeWindow() }
+        )
+        windowsDialog.setContentView(app.setupApp())
+        windowsDialog.setMaximizable(true)
+        windowsDialog.setWindowSizePercentage(90f, 50f)
+        windowsDialog.setOnCloseListener { app.cleanup() }
+        windowsDialog.setContextMenuView(contextMenu)
+        floatingWindowManager.showWindow(windowsDialog)
     }
 
     private fun showNotepadDialog() {
