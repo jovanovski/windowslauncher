@@ -27,9 +27,7 @@ class WmpApp(
     private val context: Context,
     private val onRequestPermissions: () -> Unit,
     private val hasVideoPermission: () -> Boolean,
-    private val canRequestPermissions: () -> Boolean,
-    private val onShowPermissionNotification: () -> Unit,
-    private val fileToPlay: String? = null
+    private var fileToPlay: String? = null
 ) {
     companion object {
         private const val TAG = "WmpApp"
@@ -48,6 +46,7 @@ class WmpApp(
 
     private var allVideos = mutableListOf<VideoTrack>()
     private var selectedVideoIndex = -1
+    private var videosLoaded = false
 
     // Update handlers
     private val updateHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -87,29 +86,35 @@ class WmpApp(
 
         // Check permissions and load videos
         if (hasVideoPermission()) {
-            loadVideos()
-
-            // If a file was provided to play on launch, play it
-            fileToPlay?.let { filePath ->
-                playSpecificFile(filePath)
-            }
+            loadVideosIfPermitted()
         } else {
-            // Check if we can request permissions
-            if (canRequestPermissions()) {
-                onRequestPermissions()
-            } else {
-                // Show notification to open settings
-                onShowPermissionNotification()
-            }
+            onRequestPermissions()
         }
 
         return contentView
     }
 
     /**
+     * Fills the playlist the first time the permission turns out to be there. It can be granted
+     * from the dialog this window asks with or, once Android no longer shows that, from the
+     * phone's settings while the window stays open behind them.
+     */
+    fun loadVideosIfPermitted() {
+        if (videosLoaded || !hasVideoPermission()) return
+        videosLoaded = true
+        loadVideos()
+
+        // If a file was provided to play on launch, play it
+        fileToPlay?.let { filePath ->
+            fileToPlay = null
+            playSpecificFile(filePath)
+        }
+    }
+
+    /**
      * Load videos from device storage
      */
-    fun loadVideos() {
+    private fun loadVideos() {
         allVideos.clear()
         selectedVideoIndex = -1
 
