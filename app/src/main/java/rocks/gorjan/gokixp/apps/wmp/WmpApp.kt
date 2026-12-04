@@ -428,7 +428,7 @@ class WmpApp(
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     if (isDraggingThumb && videoView != null) {
-                        seekToPosition(view, event.rawX)
+                        seekToPosition(view, view.x + event.x)
                     }
                     true
                 }
@@ -492,9 +492,9 @@ class WmpApp(
     }
 
     /**
-     * Seek to a position based on touch X coordinate
+     * Seek to a position based on the touch's X coordinate within the track
      */
-    private fun seekToPosition(view: View, rawX: Float) {
+    private fun seekToPosition(view: View, x: Float) {
         val parent = view.parent as? android.view.ViewGroup
         parent?.let { parentView ->
             // Calculate the new left margin based on touch position
@@ -502,10 +502,8 @@ class WmpApp(
             val tabWidth = view.width
             val maxMarginPx = trackWidth - tabWidth
 
-            val parentLeft = IntArray(2)
-            parentView.getLocationOnScreen(parentLeft)
             // Account for parent's left padding
-            val touchX = rawX - parentLeft[0] - parentView.paddingLeft
+            val touchX = x - parentView.paddingLeft
 
             // Clamp the margin between 0 and maxMargin (in pixels)
             val newMarginPx = touchX.toInt().coerceIn(0, maxMarginPx)

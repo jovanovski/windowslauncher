@@ -24,7 +24,7 @@ class WmpSkinView(context: Context, attrs: AttributeSet) : View(context, attrs) 
         BitmapFactory.Options().apply { inScaled = false }
     )
 
-    private val normalScale = resources.displayMetrics.density * when (skin) {
+    private val scale = resources.displayMetrics.density * when (skin) {
         WmpSkin.XP, WmpSkin.VISTA -> 380f
         WmpSkin.WIN98 -> 282f
     } / skin.width
@@ -34,7 +34,6 @@ class WmpSkinView(context: Context, attrs: AttributeSet) : View(context, attrs) 
     private val dst = Rect()
 
     override fun onDraw(canvas: Canvas) {
-        val scale = minOf(normalScale, width.toFloat() / skin.width, height.toFloat() / skin.height)
         val rows = WmpSkin.spans(skin.height, intArrayOf(skin.growRow), scale, height)
         for (band in skin.bands) {
             val columns = WmpSkin.spans(skin.width, band.growColumns, scale, width)

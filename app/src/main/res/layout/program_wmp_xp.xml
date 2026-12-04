@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<rocks.gorjan.gokixp.apps.wmp.WmpLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:minWidth="380dp"
+    android:minHeight="238dp">
 
     <rocks.gorjan.gokixp.apps.wmp.WmpSkinView
         android:id="@+id/background"
@@ -81,4 +83,4 @@
         android:layout_height="20dp"
         android:layout_alignParentEnd="true"
         android:layout_alignParentBottom="true" />
-</RelativeLayout>
+</rocks.gorjan.gokixp.apps.wmp.WmpLayout>

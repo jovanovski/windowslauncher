@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<rocks.gorjan.gokixp.apps.wmp.WmpLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:minWidth="282dp"
+    android:minHeight="392dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -119,4 +121,4 @@
         android:layout_height="24dp"
         android:layout_alignParentEnd="true"
         android:layout_alignParentBottom="true" />
-</RelativeLayout>
+</rocks.gorjan.gokixp.apps.wmp.WmpLayout>
