@@ -4396,6 +4396,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     desktopDestroyer?.onBackPressed() == true -> {
                         Log.d("MainActivity", "Back pressed (modern): handled by Desktop Destroyer")
                     }
+                    wmpAppInstance?.onBackPressed() == true -> {
+                        Log.d("MainActivity", "Back pressed: Media Player left the full screen")
+                    }
                     isStartMenuVisible -> {
                         // If start menu is open, close it
                         Log.d("MainActivity", "Back pressed (modern): closing start menu")
@@ -9621,33 +9624,30 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Setup the app
         wmpApp.setupApp(contentView)
 
-        windowsDialog.setContentView(contentView)
-
-        // Disable state persistence - WMP has fixed size per theme
+        // Disable state persistence - WMP opens at its own size in every theme
         windowsDialog.setSaveState(false)
 
         // Set window size based on theme
         // Each size is program_wmp_*'s fixed size plus that theme's chrome, so the screenshot
         // isn't shrunk out from under the controls laid over it. 3.1 shares the 98 layout but
         // has a thicker frame (5dp all round, 19dp caption) than 98's (2dp, 18dp caption).
-        when {
-            themeManager.isWin31Theme() -> {
-                windowsDialog.setWindowSize(292, 421)
-            }
-            themeManager.isClassicTheme() -> {
-                windowsDialog.setWindowSize(286, 414)
-            }
-            themeManager.isXPTheme() -> {
-                windowsDialog.setWindowSize(384, 262)
-            }
-            themeManager.isAeroTheme() -> {
-                windowsDialog.setWindowSize(384, 284)
-            }
-            else -> {
-                // Fallback to XP size
-                windowsDialog.setWindowSize(384, 262)
-            }
+        // It is also the smallest size, except on a screen narrower than that (see WmpLayout).
+        val (normalWidthDp, normalHeightDp) = when {
+            themeManager.isWin31Theme() -> 292 to 421
+            themeManager.isClassicTheme() -> 286 to 414
+            themeManager.isAeroTheme() -> 384 to 284
+            else -> 384 to 262
         }
+        // setWindowSize adds Windows 7's thicker frame by itself, the rest has to include it.
+        val isWindows7 = themeManager.getSelectedTheme() is AppTheme.Windows7
+        val extraWidthDp = if (isWindows7) 8 else 0
+        val extraHeightDp = if (isWindows7) 6 else 0
+        val widthDp = minOf(normalWidthDp, resources.configuration.screenWidthDp - extraWidthDp)
+        val heightDp = normalHeightDp * widthDp / normalWidthDp
+        windowsDialog.setMinimumWindowSize(widthDp + extraWidthDp, heightDp + extraHeightDp)
+        windowsDialog.setContentView(contentView)
+        windowsDialog.setWindowSize(widthDp, heightDp)
+        windowsDialog.setMaximizable(true)
 
         // Set up window control handlers
         windowsDialog.setOnMinimizeListener {
@@ -13565,6 +13565,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             }
             desktopDestroyer?.onBackPressed() == true -> {
                 Log.d("MainActivity", "Back pressed (legacy): handled by Desktop Destroyer")
+            }
+            wmpAppInstance?.onBackPressed() == true -> {
+                Log.d("MainActivity", "Back pressed: Media Player left the full screen")
             }
             isStartMenuVisible -> {
                 // If start menu is open, close it
