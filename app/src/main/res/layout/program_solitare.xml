@@ -28,10 +28,10 @@
             android:text="Change Deck"
             style="@style/MenuBarItem"/>
         <TextView
-            android:id="@+id/solitare_change_card_size"
+            android:id="@+id/solitare_deal_type"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Card Style"
+            android:text="Deal Type"
             style="@style/MenuBarItem"/>
 
         <TextView
@@ -201,6 +201,7 @@
 
     <TextView
         android:id="@+id/no_moves_left"
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"

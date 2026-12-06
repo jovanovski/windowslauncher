@@ -9,10 +9,13 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import rocks.gorjan.gokixp.ContextMenuItem
 import rocks.gorjan.gokixp.Helpers
 import rocks.gorjan.gokixp.R
 import rocks.gorjan.gokixp.theme.AppTheme
 import rocks.gorjan.gokixp.theme.ThemeManager
+import rocks.gorjan.gokixp.winui.WinMenuPopup
+import rocks.gorjan.gokixp.winui.WinUi
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -26,13 +29,35 @@ class SolitareGame(
         private const val PREFS_NAME = "SolitarePrefs"
         private const val PREF_CARD_BACK = "cardBack"
         private const val PREF_LARGE_CARDS = "largeCards"
+        private const val PREF_DRAW_COUNT = "drawCount"
+        private const val PREF_SAVED_GAME = "savedGame"
+        private const val SAVE_VERSION = "1"
 
         // Win-cascade animation tuning (velocities are in dp/frame, scaled by density)
         private const val WIN_FRAME_MS = 16L          // ~60 FPS
         private const val WIN_LAUNCH_INTERVAL = 4     // frames between successive card launches
         private const val WIN_GRAVITY = 0.6f          // downward acceleration per frame
         private const val WIN_RESTITUTION = 0.82f     // fraction of vertical speed kept per bounce
+
+        private const val WINNABLE_DEALS_ASSET = "solitaire/winnable_deals.txt"
+        private const val DEAL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+        // Loaded once per process; null if the asset is missing or unreadable.
+        @Volatile private var cachedDeals: List<String>? = null
+
+        private fun loadDeals(context: Context): List<String>? {
+            cachedDeals?.let { return it }
+            return try {
+                context.assets.open(WINNABLE_DEALS_ASSET).bufferedReader().useLines { lines ->
+                    lines.map { it.trim() }.filter { it.length == 52 }.toList()
+                }.also { cachedDeals = it }
+            } catch (e: java.io.IOException) {
+                null
+            }
+        }
     }
+
+    private val winnableDeals: List<String>? by lazy { loadDeals(context) }
 
     /** A single card flying across the screen during the win cascade. */
     private class FlyingCard(
@@ -130,6 +155,18 @@ class SolitareGame(
     // Track the index in waste pile where current "group of 3" starts
     private var wasteGroupStartIndex = 0
 
+    // Cards turned over per stock tap: 3 or 1 (the Deal Type menu)
+    private var drawCount = 3
+
+    /**
+     * Where the visible part of the waste starts. Once every card of the current group has
+     * been played, the card underneath shows on its own and is playable, as in Windows -
+     * otherwise the waste would look empty (and Draw 1 would hide a card after every play).
+     */
+    private fun wasteVisibleStart(): Int =
+        if (wasteGroupStartIndex < wastePile.cards.size) wasteGroupStartIndex
+        else maxOf(0, wastePile.cards.size - 1)
+
     // Animation state for dealing cards
     private var isDealingCards = false
     private var dealAnimationStartTime = 0L
@@ -157,6 +194,7 @@ class SolitareGame(
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         cardBackIndex = prefs.getInt(PREF_CARD_BACK, 1)
         useLargeCards = prefs.getBoolean(PREF_LARGE_CARDS, false)
+        drawCount = if (prefs.getInt(PREF_DRAW_COUNT, 3) == 1) 1 else 3
 
         // Add layout change listener to recalculate positions on resize
         gameArea.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -205,7 +243,7 @@ class SolitareGame(
                 gameArea.removeAllViews() // Remove placeholder slots
                 gameArea.addView(gameView, layoutParams)
 
-                resetGame()
+                restoreOrNewGame()
             }
         } else {
             // No tableau container found, setup normally
@@ -226,16 +264,29 @@ class SolitareGame(
             resetGame()
         }
 
+        // Change Deck and Deal Type drop down like a Windows menu bar. With a menu open,
+        // tapping the other word opens its menu in the same tap (passTapsToSiblings);
+        // tapping the open menu's own word just closes it.
+        val menuPopup = WinMenuPopup(WinUi(context)).apply {
+            passTapsToSiblings = true
+            onPicked = { dismiss() }
+        }
         val changeDeckButton = contentView.findViewById<android.widget.TextView>(R.id.solitare_change_deck)
         changeDeckButton?.setOnClickListener {
             Helpers.performHapticFeedback(context)
-            changeDeck()
+            menuPopup.show(changeDeckButton, listOf(
+                ContextMenuItem("Card Style", action = { toggleCardSize() }),
+                ContextMenuItem("Card Back", action = { changeDeck() })
+            ))
         }
 
-        val changeCardSizeButton = contentView.findViewById<android.widget.TextView>(R.id.solitare_change_card_size)
-        changeCardSizeButton?.setOnClickListener {
+        val dealTypeButton = contentView.findViewById<android.widget.TextView>(R.id.solitare_deal_type)
+        dealTypeButton?.setOnClickListener {
             Helpers.performHapticFeedback(context)
-            toggleCardSize()
+            menuPopup.show(dealTypeButton, listOf(
+                ContextMenuItem("3 Cards", hasCheckbox = true, isChecked = drawCount == 3, action = { setDrawCount(3) }),
+                ContextMenuItem("1 Card", hasCheckbox = true, isChecked = drawCount == 1, action = { setDrawCount(1) })
+            ))
         }
 
         hintTextView = contentView.findViewById(R.id.solitare_hint)
@@ -249,7 +300,7 @@ class SolitareGame(
         // resetGame() is now called inside the post block after capturing positions
         // or needs to be called manually if tableau container wasn't found
         if (tableauContainer == null) {
-            resetGame()
+            restoreOrNewGame()
         }
 
         return contentView
@@ -350,8 +401,8 @@ class SolitareGame(
                 drawCard(canvas, topCard, pile.x, pile.y)
             } else if (pile.type == PileType.WASTE) {
                 // For waste pile, draw cards from the current group only
-                // Show cards from wasteGroupStartIndex to end of pile (max 3)
-                val cardsToShow = pile.cards.subList(wasteGroupStartIndex, pile.cards.size)
+                // Show cards from the current group's start to the end of the pile
+                val cardsToShow = pile.cards.subList(wasteVisibleStart(), pile.cards.size)
 
                 // During animation, show cards from right to left
                 val visibleCount = if (isDealingCards && cardsBeingDealt.isNotEmpty()) {
@@ -559,11 +610,12 @@ class SolitareGame(
 
             // Check waste pile - check if clicking on any of the visible cards in current group
             // Don't allow interaction during animation
-            if (!isDealingCards && wastePile.cards.isNotEmpty() && wasteGroupStartIndex < wastePile.cards.size) {
-                val visibleCards = wastePile.cards.subList(wasteGroupStartIndex, wastePile.cards.size)
+            if (!isDealingCards && wastePile.cards.isNotEmpty()) {
+                val groupStart = wasteVisibleStart()
+                val visibleCards = wastePile.cards.subList(groupStart, wastePile.cards.size)
                 // Check from right to left (top card first)
                 for (i in visibleCards.indices.reversed()) {
-                    val cardIndex = wasteGroupStartIndex + i
+                    val cardIndex = groupStart + i
                     val card = wastePile.cards[cardIndex]
                     val offsetX = i * (CARD_WIDTH * 0.4f) // Match the drawing offset
                     val cardX = wastePile.x + offsetX
@@ -801,11 +853,11 @@ class SolitareGame(
                     checkForValidMoves()
                 }
             } else {
-                // Draw 3 cards (or remaining cards if less than 3) with animation
+                // Draw 1 or 3 cards (per Deal Type, fewer if the stock runs out) with animation
                 // Set the start index for this new group
                 wasteGroupStartIndex = wastePile.cards.size
 
-                val cardsToDraw = minOf(3, stockPile.cards.size)
+                val cardsToDraw = minOf(drawCount, stockPile.cards.size)
                 cardsBeingDealt.clear()
 
                 for (i in 0 until cardsToDraw) {
@@ -1010,6 +1062,18 @@ class SolitareGame(
     }
 
     /**
+     * Switch between drawing 3 cards and 1 card from the stock. Like Windows, changing it
+     * deals a new game, so a game in progress never switches rules halfway through.
+     */
+    private fun setDrawCount(count: Int) {
+        if (count == drawCount) return
+        drawCount = count
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(PREF_DRAW_COUNT, count).apply()
+        resetGame()
+    }
+
+    /**
      * Toggle between original card graphics and large text cards
      */
     private fun toggleCardSize() {
@@ -1045,22 +1109,94 @@ class SolitareGame(
         noMovesLeftTextView?.visibility = android.view.View.GONE
 
         gameView?.invalidate()
+
+        saveState()
+    }
+
+    /** Opening Solitaire picks up the game left behind, or deals a new one if there is none. */
+    private fun restoreOrNewGame() {
+        if (!restoreState()) {
+            resetGame()
+            return
+        }
+        recalculatePositions()
+        noMovesLeftTextView?.visibility = View.GONE
+        gameView?.invalidate()
+        // Re-shows "no valid moves" if the saved game had reached that point
+        if (!hasAnyValidMove()) checkForValidMoves()
     }
 
     /**
-     * Shuffle and deal cards randomly
+     * Saves the game in progress so closing Solitaire (or Android ending the app) doesn't lose
+     * it. Called after every move. A won game is cleared instead, so the next opening deals.
+     *
+     * Format: version;drawCount;wasteGroupStartIndex;piles - piles are stock, waste, the 4
+     * foundations and the 7 tableaus, separated by '|', each card two chars: its
+     * [DEAL_ALPHABET] letter, then 'u' (face up) or 'd' (face down).
      */
-    private fun shuffleDeck() {
-        // Create all 52 cards
-        deck.clear()
-        for (suit in Suit.values()) {
-            for (rank in Rank.values()) {
-                deck.add(Card(suit, rank))
+    private fun saveState() {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (isGameWon()) {
+            prefs.edit().remove(PREF_SAVED_GAME).apply()
+            return
+        }
+        val piles = listOf(stockPile, wastePile) + foundations + tableaus
+        val encoded = piles.joinToString("|") { pile ->
+            // Cards being dragged are out of their pile until dropped; save them where they came from
+            val cards = if (pile === sourcePile) pile.cards + selectedCards else pile.cards
+            cards.joinToString("") { card ->
+                val letter = DEAL_ALPHABET[card.suit.ordinal * 13 + card.rank.ordinal]
+                "$letter${if (card.faceUp) 'u' else 'd'}"
             }
         }
+        prefs.edit()
+            .putString(PREF_SAVED_GAME, "$SAVE_VERSION;$drawCount;$wasteGroupStartIndex;$encoded")
+            .apply()
+    }
 
-        // Shuffle the deck randomly
-        deck.shuffle()
+    /** Loads the saved game into the piles; false (and nothing changed) if there is no valid one. */
+    private fun restoreState(): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(PREF_SAVED_GAME, null) ?: return false
+        val parts = saved.split(";")
+        if (parts.size != 4 || parts[0] != SAVE_VERSION) return false
+        val savedDrawCount = parts[1].toIntOrNull() ?: return false
+        if (savedDrawCount != 1 && savedDrawCount != 3) return false
+        val groupStart = parts[2].toIntOrNull() ?: return false
+        val pileStrings = parts[3].split("|")
+        if (pileStrings.size != 13) return false
+
+        val decoded = pileStrings.map { str ->
+            if (str.length % 2 != 0) return false
+            str.chunked(2).map { token ->
+                val index = DEAL_ALPHABET.indexOf(token[0])
+                if (index < 0 || (token[1] != 'u' && token[1] != 'd')) return false
+                Card(Suit.values()[index / 13], Rank.values()[index % 13], faceUp = token[1] == 'u')
+            }
+        }
+        val all = decoded.flatten()
+        if (all.size != 52 || all.map { it.suit to it.rank }.toSet().size != 52) return false
+
+        val piles = listOf(stockPile, wastePile) + foundations + tableaus
+        piles.forEachIndexed { i, pile ->
+            pile.cards.clear()
+            pile.cards.addAll(decoded[i])
+        }
+        drawCount = savedDrawCount
+        wasteGroupStartIndex = groupStart.coerceIn(0, wastePile.cards.size)
+        isGameOver = false
+        return true
+    }
+
+    /**
+     * Deal a new game. The deck order comes from a list of deals that an offline
+     * solver has proven winnable (scripts/gen_solitaire_deals.py), so the player
+     * is never handed a hopeless game. Falls back to a plain shuffle if the list
+     * can't be read.
+     */
+    private fun shuffleDeck() {
+        deck.clear()
+        deck.addAll(pickWinnableDeck() ?: randomDeck())
 
         // Clear all piles
         stockPile.cards.clear()
@@ -1084,6 +1220,25 @@ class SolitareGame(
         }
 
         deck.clear()
+    }
+
+    private fun randomDeck(): List<Card> =
+        Suit.values().flatMap { suit -> Rank.values().map { rank -> Card(suit, rank) } }.shuffled()
+
+    /**
+     * Decode a random line of the winnable-deals asset. Each line is 52 chars,
+     * one per card in deal order; char index in [DEAL_ALPHABET] = suit * 13 + (rank - 1).
+     */
+    private fun pickWinnableDeck(): List<Card>? {
+        val deals = winnableDeals ?: return null
+        if (deals.isEmpty()) return null
+        val line = deals[Random.nextInt(deals.size)]
+        val cards = line.map { ch ->
+            val index = DEAL_ALPHABET.indexOf(ch)
+            if (index < 0) return null
+            Card(Suit.values()[index / 13], Rank.values()[index % 13])
+        }
+        return cards.takeIf { it.size == 52 && it.toSet().size == 52 }
     }
 
     /**
@@ -1136,6 +1291,8 @@ class SolitareGame(
      * Cleanup when game is closed
      */
     fun cleanup() {
+        saveState()
+
         // Stop the win cascade handler and free its bitmap
         gameView?.clearWinAnimation()
     }
@@ -1238,7 +1395,7 @@ class SolitareGame(
         }
 
         // Check current top waste pile card (if visible)
-        if (wastePile.cards.isNotEmpty() && wasteGroupStartIndex < wastePile.cards.size) {
+        if (wastePile.cards.isNotEmpty()) {
             val topWasteCard = wastePile.cards.last()
 
             for (foundation in foundations) {
@@ -1263,6 +1420,9 @@ class SolitareGame(
      * This simulates going through the stock pile once to check all possible moves
      */
     private fun checkForValidMoves() {
+        // Every move ends up here, so this is where the game gets saved
+        saveState()
+
         // Check if the game is won first
         if (isGameWon()) {
             noMovesLeftTextView?.text = "Game won!"
@@ -1351,7 +1511,7 @@ class SolitareGame(
         }
 
         // Check current top waste pile card (if visible)
-        if (wastePile.cards.isNotEmpty() && wasteGroupStartIndex < wastePile.cards.size) {
+        if (wastePile.cards.isNotEmpty()) {
             val topWasteCard = wastePile.cards.last()
 
             for (foundation in foundations) {
