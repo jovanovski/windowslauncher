@@ -1397,10 +1397,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val dateContainer = findViewById<LinearLayout>(R.id.date_container)
         dateContainer.setOnClickListener { openCalendarApp() }
         
-        // Time display opens clock
-        clockTime.setOnClickListener { openClockApp() }
-        // On 3.1 the clock is a minimized icon, so tapping its picture should open it too
-        findViewById<View>(R.id.win31_clock_icon)?.setOnClickListener { openClockApp() }
+        // Time display opens the default clock app (the Date/Time window is still in the Start menu)
+        clockTime.setOnClickListener { openDefaultClockApp() }
+        // On 3.1 the clock is a minimized icon, so tapping its picture should open the clock too
+        findViewById<View>(R.id.win31_clock_icon)?.setOnClickListener { openDefaultClockApp() }
         
         // Shutdown button will be set up after theme layout is loaded in setupStartMenu()
 
@@ -2020,16 +2020,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     fun getSystemAppIconDrawable(packageName: String): android.graphics.drawable.Drawable? {
         val systemApps = getSystemAppsList()
         return systemApps.find { it.packageName == packageName }?.icon
-    }
-
-    private fun openClockApp() {
-        // Set cursor to busy while loading
-        setCursorBusy()
-
-        // Defer the actual loading to allow cursor to render
-        Handler(Looper.getMainLooper()).post {
-            createAndShowClockDialog()
-        }
     }
 
     private fun createAndShowClockDialog() {
@@ -10782,9 +10772,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val dateContainer = findViewById<LinearLayout>(R.id.date_container)
         dateContainer.setOnClickListener { openCalendarApp() }
 
-        clockTime.setOnClickListener { openClockApp() }
-        // On 3.1 the clock is a minimized icon, so tapping its picture should open it too
-        findViewById<View>(R.id.win31_clock_icon)?.setOnClickListener { openClockApp() }
+        clockTime.setOnClickListener { openDefaultClockApp() }
+        // On 3.1 the clock is a minimized icon, so tapping its picture should open the clock too
+        findViewById<View>(R.id.win31_clock_icon)?.setOnClickListener { openDefaultClockApp() }
 
         // Long press to toggle clock format (24-hour <-> 12-hour)
         clockTime.setOnLongClickListener {
