@@ -770,6 +770,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_AUTO_SYNC_GOOGLE_DRIVE = "auto_sync_google_drive"
         private const val KEY_WINDOW_STATES = "window_states"
         private const val KEY_TAP_TO_HIDE_ICONS = "tap_to_hide_icons"
+        private const val KEY_TAP_TASKBAR_TO_SEARCH = "tap_taskbar_to_search"
         private const val KEY_OPEN_URLS_IN_IE = "open_urls_in_ie"
         private const val KEY_SHOW_AQI = "show_aqi"
         private const val AIRCARE_URL = "https://getaircare.com"
@@ -1385,7 +1386,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 val taskbarEmptySpace = taskbarContainer.findViewById<View>(R.id.taskbar_empty_space)
                 taskbarEmptySpace?.setOnClickListener {
                     Log.d("MainActivity", "Taskbar empty space clicked!")
-                    launchWebSearch()
+                    if (isTapTaskbarToSearchEnabled()) launchWebSearch()
                 }
             } catch (e: Exception) {
                 Log.w("MainActivity", "Failed to set up taskbar empty space click handler: ${e.message}")
@@ -2778,6 +2779,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun isTapToHideIconsEnabled(): Boolean {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         return prefs.getBoolean(KEY_TAP_TO_HIDE_ICONS, false) // Default to off
+    }
+
+    private fun isTapTaskbarToSearchEnabled(): Boolean {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        return prefs.getBoolean(KEY_TAP_TASKBAR_TO_SEARCH, true) // Default to on
     }
 
     private fun isOpenUrlsInIeEnabled(): Boolean {
@@ -7217,6 +7223,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val showMyComputerCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.show_my_computer_checkbox)
         val showShortcutArrowOnIcons = contentView.findViewById<android.widget.CheckBox>(R.id.show_shortcut_arrow)
         val tapToHideIconsCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.tap_to_hide_icons_checkbox)
+        val tapTaskbarToSearchCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.tap_taskbar_to_search_checkbox)
         val openUrlsInIeCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.open_urls_in_ie_checkbox)
         val showAirQualityCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.show_air_quality_checkbox)
         val airQualityAttribution = contentView.findViewById<TextView>(R.id.air_quality_attribution)
@@ -7479,6 +7486,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             if (isChecked != isShortcutArrowVisible()) {
                 toggleShortcutArrow()
             }
+        }
+
+        // Set up Tap Taskbar To Search checkbox
+        tapTaskbarToSearchCheckbox.isChecked = isTapTaskbarToSearchEnabled()
+        tapTaskbarToSearchCheckbox.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit { putBoolean(KEY_TAP_TASKBAR_TO_SEARCH, isChecked) }
         }
 
         // Set up Tap Desktop To Hide Icons checkbox
@@ -9580,28 +9593,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
                 }
             },
-            canRequestPermissions = {
-                // Check if we should show rationale (if user denied before) or can request
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    shouldShowRequestPermissionRationale(android.Manifest.permission.READ_MEDIA_VIDEO)
-                } else {
-                    shouldShowRequestPermissionRationale(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                }
-            },
-            onShowPermissionNotification = {
-                // Show notification that opens app settings when tapped
-                showNotification(
-                    title = "Permission Missing",
-                    description = "Windows Media Player needs the storage permission, tap here to grant it.",
-                    onTap = {
-                        // Open app settings
-                        val intent = android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = android.net.Uri.fromParts("package", packageName, null)
-                        }
-                        startActivity(intent)
-                    }
-                )
-            },
             fileToPlay = fileToPlay
         )
 
@@ -10761,7 +10752,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 val taskbarEmptySpace = taskbarContainer.findViewById<View>(R.id.taskbar_empty_space)
                 taskbarEmptySpace?.setOnClickListener {
                     Log.d("MainActivity", "Taskbar empty space clicked!")
-                    launchWebSearch()
+                    if (isTapTaskbarToSearchEnabled()) launchWebSearch()
                 }
             } catch (e: Exception) {
                 Log.w("MainActivity", "Failed to set up taskbar empty space click handler: ${e.message}")
@@ -13667,6 +13658,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Update permission error visibility when returning from settings
         updateEmailPermissionError?.invoke()
         updateNotificationDotsPermissionError?.invoke()
+        wmpAppInstance?.loadVideosIfPermitted()
 
         // Last, because it covers everything above it: the launcher cannot be used while
         // it is the phone's phone or messaging app, which no program here can answer. Here
@@ -14692,10 +14684,20 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 Log.d("WMP", "Video permission granted")
 
                 // Load videos if WMP is open
-                wmpAppInstance?.loadVideos()
+                wmpAppInstance?.loadVideosIfPermitted()
             } else {
                 Log.d("WMP", "Video permission denied")
-                showNotification("Permission Needed", "Storage permission required to access video files")
+                // Once Android has stopped showing its dialog, only the settings page can grant it
+                showNotification(
+                    title = "Permission Missing",
+                    description = "Windows Media Player needs the storage permission, tap here to grant it.",
+                    onTap = {
+                        startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(Uri.fromParts("package", packageName, null))
+                        )
+                    }
+                )
             }
 
             NOTIFICATION_PERMISSION_REQUEST_CODE -> if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
