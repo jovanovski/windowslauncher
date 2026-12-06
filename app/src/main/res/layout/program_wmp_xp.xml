@@ -1,37 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="380dp"
-    android:layout_height="238dp">
+<rocks.gorjan.gokixp.apps.wmp.WmpLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:minWidth="380dp"
+    android:minHeight="238dp">
 
-    <ImageView
+    <rocks.gorjan.gokixp.apps.wmp.WmpSkinView
         android:id="@+id/background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:src="@drawable/wmp_xp_screen"/>
+        android:tag="XP" />
 
 
     <FrameLayout
         android:id="@+id/wmp_video_container"
-        android:layout_marginTop="21dp"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:layout_marginStart="56dp"
-        android:layout_width="204dp"
-        android:layout_height="158dp"
+        android:layout_marginTop="21dp"
+        android:layout_marginEnd="120dp"
+        android:layout_marginBottom="59dp"
         android:background="@android:color/black">
 
         <VideoView
             android:id="@+id/wmp_video_player"
-            android:layout_width="204dp"
-            android:layout_height="158dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:layout_gravity="center"/>
     </FrameLayout>
 
     <ScrollView
         android:id="@+id/wmp_playlist_scroll"
-        android:layout_width="match_parent"
-        android:layout_height="157dp"
-        android:layout_marginStart="260dp"
+        android:layout_width="115dp"
+        android:layout_height="match_parent"
+        android:layout_alignParentEnd="true"
+        android:layout_marginTop="21dp"
         android:layout_marginEnd="5dp"
-        android:layout_marginTop="21dp">
+        android:layout_marginBottom="60dp">
         <TableLayout
             android:id="@+id/wmp_playlist"
             android:layout_width="match_parent"
@@ -40,18 +45,20 @@
 
     <View
         android:id="@+id/wmp_play_pause_toggle"
-        android:layout_marginTop="210dp"
-        android:layout_marginStart="54dp"
         android:layout_width="25dp"
-        android:layout_height="25dp"/>
+        android:layout_height="25dp"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="54dp"
+        android:layout_marginBottom="3dp" />
 
     <LinearLayout
         android:id="@+id/wmp_track"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="194dp"
+        android:layout_alignParentBottom="true"
         android:layout_marginStart="73dp"
-        android:layout_marginEnd="15dp">
+        android:layout_marginEnd="15dp"
+        android:layout_marginBottom="20dp">
         <ImageView
             android:id="@+id/wmp_tab"
             android:layout_width="24dp"
@@ -59,5 +66,21 @@
             android:padding="4dp"
             android:src="@drawable/wmp_xp_thumb"/>
     </LinearLayout>
-    
-</RelativeLayout>
+
+    <!-- The full screen button in the picture -->
+    <View
+        android:id="@+id/wmp_fullscreen"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true"
+        android:layout_marginEnd="119dp"
+        android:layout_marginBottom="44dp" />
+
+    <View
+        android:id="@+id/resize_drag_view"
+        android:layout_width="30dp"
+        android:layout_height="20dp"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true" />
+</rocks.gorjan.gokixp.apps.wmp.WmpLayout>

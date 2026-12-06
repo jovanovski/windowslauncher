@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="282dp"
-    android:layout_height="392dp">
+<rocks.gorjan.gokixp.apps.wmp.WmpLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:minWidth="282dp"
+    android:minHeight="392dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -52,26 +54,28 @@
     </LinearLayout>
     <!-- Game area -->
 
-    <ImageView
+    <rocks.gorjan.gokixp.apps.wmp.WmpSkinView
         android:id="@+id/background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_marginTop="22dp"
-        android:src="@drawable/wmp_98_screen"/>
+        android:tag="WIN98" />
 
 
     <FrameLayout
         android:id="@+id/wmp_video_container"
-        android:layout_marginTop="43dp"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:layout_marginStart="3dp"
-        android:layout_width="276dp"
-        android:layout_height="181dp"
+        android:layout_marginTop="43dp"
+        android:layout_marginEnd="3dp"
+        android:layout_marginBottom="168dp"
         android:background="@android:color/black">
 
         <VideoView
             android:id="@+id/wmp_video_player"
-            android:layout_width="276dp"
-            android:layout_height="181dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:layout_gravity="center"/>
     </FrameLayout>
 
@@ -79,9 +83,10 @@
         android:id="@+id/wmp_playlist_scroll"
         android:layout_width="match_parent"
         android:layout_height="91dp"
+        android:layout_alignParentBottom="true"
         android:layout_marginStart="3dp"
         android:layout_marginEnd="3dp"
-        android:layout_marginTop="298dp">
+        android:layout_marginBottom="3dp">
         <TableLayout
             android:id="@+id/wmp_playlist"
             android:layout_width="match_parent"
@@ -90,16 +95,18 @@
 
     <View
         android:id="@+id/wmp_play_pause_toggle"
-        android:layout_marginTop="244dp"
-        android:layout_marginStart="1dp"
         android:layout_width="25dp"
-        android:layout_height="25dp"/>
+        android:layout_height="25dp"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="1dp"
+        android:layout_marginBottom="123dp" />
 
     <LinearLayout
         android:id="@+id/wmp_track"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="224dp">
+        android:layout_alignParentBottom="true"
+        android:layout_marginBottom="144dp">
         <ImageView
             android:id="@+id/wmp_tab"
             android:layout_width="24dp"
@@ -107,4 +114,11 @@
             android:padding="4dp"
             android:src="@drawable/wmp_98_thumb"/>
     </LinearLayout>
-</RelativeLayout>
+
+    <View
+        android:id="@+id/resize_drag_view"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_alignParentEnd="true"
+        android:layout_alignParentBottom="true" />
+</rocks.gorjan.gokixp.apps.wmp.WmpLayout>

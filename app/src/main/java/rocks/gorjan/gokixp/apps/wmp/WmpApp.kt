@@ -59,7 +59,8 @@ class WmpApp(
     private var originalLayoutParams: android.view.ViewGroup.LayoutParams? = null
     private var originalIndex: Int = -1
     private var fullscreenContainer: android.widget.FrameLayout? = null
-    private var onBackPressedCallback: androidx.activity.OnBackPressedCallback? = null
+    private var playWhenPrepared = true
+    private var resumeAt = 0
 
     /**
      * Initialize the app UI
@@ -81,8 +82,16 @@ class WmpApp(
         // Set up draggable tab for seeking
         setupSeekBar()
 
+        // The seek bar changes its length with the window
+        trackView?.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) placeTab()
+        }
+
         // Set up double-tap to fullscreen on VideoView
         setupDoubleTapFullscreen()
+        contentView.findViewById<View>(R.id.wmp_fullscreen)?.setOnClickListener {
+            if (selectedVideoIndex >= 0) toggleFullscreen()
+        }
 
         // Check permissions and load videos
         if (hasVideoPermission()) {
@@ -273,43 +282,28 @@ class WmpApp(
             lastTabPosition = 0
             tabView?.translationX = 0f
 
+            playWhenPrepared = true
+            resumeAt = 0
             videoView?.apply {
                 setVideoURI(android.net.Uri.parse(video.uri))
                 setOnPreparedListener { mediaPlayer ->
                     // Disable looping
                     mediaPlayer.isLooping = false
 
-                    // Get video dimensions
-                    val videoWidth = mediaPlayer.videoWidth
-                    val videoHeight = mediaPlayer.videoHeight
-                    val videoAspectRatio = videoWidth.toFloat() / videoHeight.toFloat()
-
-                    // Get parent container dimensions (FrameLayout)
-                    val parent = this.parent as? android.view.View
-                    val containerWidth = parent?.width ?: this.width
-                    val containerHeight = parent?.height ?: this.height
-
-                    // Calculate new dimensions to fit video while maintaining aspect ratio
-                    val containerAspectRatio = containerWidth.toFloat() / containerHeight.toFloat()
-
-                    val newLayoutParams = this.layoutParams
-                    if (videoAspectRatio > containerAspectRatio) {
-                        // Video is wider than container - fit width
-                        newLayoutParams.width = containerWidth
-                        newLayoutParams.height = (containerWidth / videoAspectRatio).toInt()
-                    } else {
-                        // Video is taller than container - fit height
-                        newLayoutParams.height = containerHeight
-                        newLayoutParams.width = (containerHeight * videoAspectRatio).toInt()
+                    if (resumeAt > 0) {
+                        // VideoView's own seekTo would go back to the last key frame
+                        mediaPlayer.seekTo(resumeAt.toLong(), android.media.MediaPlayer.SEEK_CLOSEST)
+                        resumeAt = 0
                     }
-                    this.layoutParams = newLayoutParams
-                    Log.v("GOKII", "New layout params are ${newLayoutParams.width} ${newLayoutParams.height}")
 
-                    // Start playback
-                    start()
+                    // Start playback, unless a paused video only moved to or from the full screen
+                    if (playWhenPrepared) {
+                        start()
 
-                    // Start updating the tab position immediately
-                    startUpdates()
+                        // Start updating the tab position immediately
+                        startUpdates()
+                    }
+                    playWhenPrepared = true
                 }
                 setOnCompletionListener {
                     // Video finished playing - don't loop
@@ -439,7 +433,7 @@ class WmpApp(
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     if (isDraggingThumb && videoView != null) {
-                        seekToPosition(view, event.rawX)
+                        seekToPosition(view, view.x + event.x)
                     }
                     true
                 }
@@ -503,9 +497,9 @@ class WmpApp(
     }
 
     /**
-     * Seek to a position based on touch X coordinate
+     * Seek to a position based on the touch's X coordinate within the track
      */
-    private fun seekToPosition(view: View, rawX: Float) {
+    private fun seekToPosition(view: View, x: Float) {
         val parent = view.parent as? android.view.ViewGroup
         parent?.let { parentView ->
             // Calculate the new left margin based on touch position
@@ -513,10 +507,8 @@ class WmpApp(
             val tabWidth = view.width
             val maxMarginPx = trackWidth - tabWidth
 
-            val parentLeft = IntArray(2)
-            parentView.getLocationOnScreen(parentLeft)
             // Account for parent's left padding
-            val touchX = rawX - parentLeft[0] - parentView.paddingLeft
+            val touchX = x - parentView.paddingLeft
 
             // Clamp the margin between 0 and maxMargin (in pixels)
             val newMarginPx = touchX.toInt().coerceIn(0, maxMarginPx)
@@ -540,6 +532,27 @@ class WmpApp(
                 }
             }
         }
+    }
+
+    /** Puts the tab where the video is, whether it plays or not. */
+    private fun placeTab() {
+        val video = videoView ?: return
+        val track = trackView ?: return
+        val tab = tabView ?: return
+        if (video.duration <= 0) return
+        val room = track.width - track.paddingLeft - track.paddingRight - tab.width
+        lastTabPosition = (room.toLong() * video.currentPosition / video.duration).toInt().coerceAtLeast(0)
+        tab.translationX = lastTabPosition.toFloat()
+    }
+
+    /**
+     * Moves the video to another place on the screen with [move]. VideoView drops the player along
+     * with its surface and opens the video again afterwards, from the start unless told otherwise.
+     */
+    private fun keepPlace(video: VideoView, move: () -> Unit) {
+        resumeAt = video.currentPosition
+        playWhenPrepared = video.isPlaying
+        move()
     }
 
     /**
@@ -646,6 +659,13 @@ class WmpApp(
         }
     }
 
+    /** Back leaves the full screen. True when it did, false when the window itself is meant. */
+    fun onBackPressed(): Boolean {
+        if (!isFullscreen) return false
+        exitFullscreen()
+        return true
+    }
+
     /**
      * Enter fullscreen mode
      */
@@ -657,7 +677,7 @@ class WmpApp(
             originalIndex = originalParent?.indexOfChild(vv) ?: -1
 
             // Remove from current parent
-            originalParent?.removeView(vv)
+            keepPlace(vv) { originalParent?.removeView(vv) }
 
             // Create gesture detector for fullscreen mode
             val fullscreenGestureDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
@@ -715,15 +735,6 @@ class WmpApp(
                 )
             }
 
-            // Set up back press handler
-            val componentActivity = activity as? androidx.activity.ComponentActivity
-            onBackPressedCallback = object : androidx.activity.OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    exitFullscreen()
-                }
-            }
-            componentActivity?.onBackPressedDispatcher?.addCallback(onBackPressedCallback!!)
-
             isFullscreen = true
         }
     }
@@ -734,7 +745,7 @@ class WmpApp(
     private fun exitFullscreen() {
         videoView?.let { vv ->
             // Remove from fullscreen container
-            fullscreenContainer?.removeView(vv)
+            keepPlace(vv) { fullscreenContainer?.removeView(vv) }
 
             // Remove fullscreen container from activity
             val activity = context as? android.app.Activity ?: return
@@ -752,10 +763,6 @@ class WmpApp(
                 @Suppress("DEPRECATION")
                 activity.window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
             }
-
-            // Remove back press callback
-            onBackPressedCallback?.remove()
-            onBackPressedCallback = null
 
             isFullscreen = false
         }
@@ -785,8 +792,6 @@ class WmpApp(
         selectedVideoIndex = -1
 
         // Clean up fullscreen state
-        onBackPressedCallback?.remove()
-        onBackPressedCallback = null
         fullscreenContainer = null
         originalParent = null
         originalLayoutParams = null
