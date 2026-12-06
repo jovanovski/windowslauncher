@@ -29,6 +29,8 @@ class FileSystemAdapter(
     private val onItemLongClick: ((FileSystemItem, Float, Float) -> Unit)? = null,
     private val isFileCut: ((File) -> Boolean)? = null,
     private val getShortcutIcon: ((String) -> android.graphics.drawable.Drawable?)? = null,
+    /** A folder's own icon if it was given one and it is already loaded, else null */
+    private val getFolderIcon: ((File) -> android.graphics.drawable.Drawable?)? = null,
     /**
      * Drawn faint, the way a cut file is: My Briefcase uses it for a file that is on the
      * computer but has not been fetched yet, and for one mid-transfer.
@@ -86,8 +88,9 @@ class FileSystemAdapter(
             // Use folder icon for virtual folders
             context.getDrawable(themeManager.getFolderIconRes(theme))
         } else if (item.isDirectory) {
-            // Use theme-specific folder icon
-            context.getDrawable(themeManager.getFolderIconRes(theme))
+            // The folder's own icon, else the theme's
+            (if (item.isParentLink) null else getFolderIcon?.invoke(item.file))
+                ?: context.getDrawable(themeManager.getFolderIconRes(theme))
         } else {
             // Determine file type and use appropriate icon
             val fileType = FileSystemItem.getFileType(item)
@@ -194,7 +197,9 @@ class FileSystemAdapter(
                 }
             }
         }
-        row.findViewById<ImageView>(R.id.fm_icon).setImageResource(iconRes)
+        val ownIcon = if (item.isDirectory && !item.isParentLink && !item.isVirtualFolder) getFolderIcon?.invoke(item.file) else null
+        val iconView = row.findViewById<ImageView>(R.id.fm_icon)
+        if (ownIcon != null) iconView.setImageDrawable(ownIcon) else iconView.setImageResource(iconRes)
         row.findViewById<TextView>(R.id.fm_name).text = if (item.isParentLink) "" else item.name.lowercase()
 
         row.setOnClickListener { onItemClick(item, row) }
