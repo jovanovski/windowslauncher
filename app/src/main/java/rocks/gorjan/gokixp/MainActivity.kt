@@ -648,6 +648,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     
     companion object {
         const val PREFS_NAME = "taskbar_widget_prefs"  // Public constant for shared preferences name
+
+        /** Where the Color... button's solid wallpapers are written, under filesDir. */
+        private const val SOLID_WALLPAPER_DIR = "solid_wallpapers"
+
+        /** The Color dialog's basic colours, row by row, as Windows lays them out. */
+        private val BASIC_COLORS = intArrayOf(
+            0xFF8080, 0xFFFF80, 0x80FF80, 0x00FF80, 0x80FFFF, 0x0080FF, 0xFF80C0, 0xFF80FF,
+            0xFF0000, 0xFFFF00, 0x80FF00, 0x00FF40, 0x00FFFF, 0x0080C0, 0x8080C0, 0xFF00FF,
+            0x804040, 0xFF8040, 0x00FF00, 0x008080, 0x004080, 0x8080FF, 0x800040, 0xFF0080,
+            0x800000, 0xFF8000, 0x008000, 0x008040, 0x0000FF, 0x0000A0, 0x800080, 0x8000FF,
+            0x400000, 0x804000, 0x004000, 0x004040, 0x000080, 0x000040, 0x400040, 0x400080,
+            0x000000, 0x808000, 0x808040, 0x808080, 0x408080, 0xC0C0C0, 0x3A6EA5, 0xFFFFFF,
+        )
         private const val KEY_DESKTOP_ICONS = "desktop_icons"
         private const val KEY_DESKTOP_CURRENT_PAGE = "desktop_current_page"
         private const val KEY_PINNED_APPS = "pinned_apps"
@@ -7229,7 +7242,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Create Windows-style dialog with themed context and correct theme from start
         val windowsDialog = WindowsDialog(themedContext, initialTheme = currentTheme)
         windowsDialog.setTitle("Display Properties")
-        windowsDialog.setWindowSize(360, 402)
+        windowsDialog.setWindowSizeToContent()
 
         // Set theme-appropriate taskbar icon
         val taskbarIcon = getDisplayPropertiesIconForCurrentTheme()
@@ -8213,26 +8226,39 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
         recyclerView.adapter = adapter
 
+        // Shows a picked image in the live preview and holds it until OK or Apply.
+        fun previewPickedImage(uri: Uri) {
+            try {
+                val previewPx = (160 * resources.displayMetrics.density).toInt()
+                val bitmap = decodeSampledBitmapFromUri(uri, previewPx, previewPx)
+                if (bitmap != null) {
+                    selectedWallpaper = null
+                    pickedCustomUri = uri
+                    currentFocusX = 0.5f
+                    wallpaperPreview.setImageDrawable(bitmap.toDrawable(resources))
+                    // Custom images support panning/cropping like built-in ones
+                    configurePreviewForCurrent(isMinimized = false)
+                }
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Failed to load picked wallpaper for preview: $uri", e)
+            }
+        }
+
         // Browse button: pick a custom image and show it in the live preview immediately.
         customWallpaperButton.setOnClickListener {
             playClickSound()
-            onWallpaperImagePicked = { uri ->
-                try {
-                    val previewPx = (160 * resources.displayMetrics.density).toInt()
-                    val bitmap = decodeSampledBitmapFromUri(uri, previewPx, previewPx)
-                    if (bitmap != null) {
-                        selectedWallpaper = null
-                        pickedCustomUri = uri
-                        currentFocusX = 0.5f
-                        wallpaperPreview.setImageDrawable(bitmap.toDrawable(resources))
-                        // Custom images support panning/cropping like built-in ones
-                        configurePreviewForCurrent(isMinimized = false)
-                    }
-                } catch (e: Exception) {
-                    Log.e("MainActivity", "Failed to load picked wallpaper for preview: $uri", e)
-                }
-            }
+            onWallpaperImagePicked = { uri -> previewPickedImage(uri) }
             imagePickerLauncher.launch("image/*")
+        }
+
+        // Color button: a solid colour, written out as a small JPG so it goes through the same
+        // path as a picked image - the launcher, the phone's home screen and its lock screen.
+        contentView.findViewById<View>(R.id.color_wallpaper_button).setOnClickListener {
+            playClickSound()
+            showSolidColorPickerDialog(lastSolidWallpaperColor(pickedCustomUri)) { color ->
+                val file = writeSolidColorWallpaper(color)
+                if (file != null) previewPickedImage(Uri.fromFile(file))
+            }
         }
 
         // Set up OK button - apply theme/flavour changes, show target dialog if wallpaper changed, then close
@@ -8404,6 +8430,123 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }, 100) // Small delay to ensure window is fully rendered
     }
 
+    /**
+     * The Color dialog: Windows' 48 basic colours, plus a hex field for any other.
+     * [onPicked] gets an opaque ARGB colour when OK is pressed.
+     */
+    private fun showSolidColorPickerDialog(initialColor: Int, onPicked: (Int) -> Unit) {
+        val theme = themeManager.getSelectedTheme()
+        val themedContext = ContextThemeWrapper(this, themeManager.getThemeStyleRes(theme))
+        val windowsDialog = WindowsDialog(themedContext, initialTheme = theme)
+        windowsDialog.setTitle("Color")
+        windowsDialog.setWindowSizeToContent()
+        windowsDialog.setTaskbarIcon(getDisplayPropertiesIconForCurrentTheme())
+
+        val contentView = LayoutInflater.from(themedContext).inflate(R.layout.color_picker_content, null)
+        (contentView as? WinLayout)?.applySkin(WinSkin.of(theme))
+        windowsDialog.setContentView(contentView)
+
+        val grid = contentView.findViewById<WinLayout>(R.id.color_grid)
+        val preview = contentView.findViewById<rocks.gorjan.gokixp.winui.dialog.WinColorSwatch>(R.id.color_preview)
+        val hexInput = contentView.findViewById<EditText>(R.id.color_hex_input)
+
+        var current = initialColor or 0xFF000000.toInt()
+        val swatches = mutableListOf<rocks.gorjan.gokixp.winui.dialog.WinColorSwatch>()
+        var updatingHex = false
+
+        fun select(color: Int, fromHex: Boolean = false) {
+            current = color or 0xFF000000.toInt()
+            preview.color = current
+            swatches.forEach { it.isSelected = it.color == current }
+            if (!fromHex) {
+                updatingHex = true
+                hexInput.setText(String.format("#%06X", current and 0xFFFFFF))
+                hexInput.setSelection(hexInput.text.length)
+                updatingHex = false
+            }
+        }
+
+        BASIC_COLORS.forEachIndexed { i, rgb ->
+            val swatch = rocks.gorjan.gokixp.winui.dialog.WinColorSwatch(themedContext)
+            swatch.color = rgb or 0xFF000000.toInt()
+            swatch.layoutParams = WinLayout.LayoutParams(0, 0).apply {
+                winX = (i % 8) * 26
+                winY = (i / 8) * 20
+                winW = 24
+                winH = 20
+            }
+            swatch.setOnClickListener {
+                playClickSound()
+                select(swatch.color)
+            }
+            swatches += swatch
+            grid.addView(swatch)
+        }
+
+        hexInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (updatingHex) return
+                val hex = s?.toString()?.trim()?.removePrefix("#") ?: return
+                if (hex.length == 6 && hex.all { it.isDigit() || it.uppercaseChar() in 'A'..'F' }) {
+                    select(hex.toInt(16), fromHex = true)
+                }
+            }
+        })
+
+        select(current)
+
+        contentView.findViewById<View>(R.id.color_ok_button).setOnClickListener {
+            playClickSound()
+            floatingWindowManager.removeWindow(windowsDialog)
+            onPicked(current)
+        }
+        contentView.findViewById<View>(R.id.color_cancel_button).setOnClickListener {
+            playClickSound()
+            floatingWindowManager.removeWindow(windowsDialog)
+        }
+
+        windowsDialog.setContextMenuView(contextMenu)
+        floatingWindowManager.showWindow(windowsDialog)
+    }
+
+    /**
+     * Writes [color] out as a screen-sized JPG under files/solid_wallpapers, one file per colour,
+     * so it can be handed around as an image like any picked from the gallery.
+     */
+    private fun writeSolidColorWallpaper(color: Int): java.io.File? {
+        return try {
+            val dir = java.io.File(filesDir, SOLID_WALLPAPER_DIR).apply { mkdirs() }
+            val file = java.io.File(dir, String.format("solid_%06X.jpg", color and 0xFFFFFF))
+            if (!file.exists()) {
+                val metrics = resources.displayMetrics
+                val w = minOf(metrics.widthPixels, metrics.heightPixels).coerceIn(1, 1440)
+                val h = maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(1, 3200)
+                val bitmap = createBitmap(w, h, Bitmap.Config.RGB_565)
+                bitmap.eraseColor(color or 0xFF000000.toInt())
+                val tmp = java.io.File(dir, file.name + ".tmp")
+                tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                bitmap.recycle()
+                if (!tmp.renameTo(file)) throw java.io.IOException("Could not move $tmp to $file")
+            }
+            file
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Failed to write solid colour wallpaper", e)
+            null
+        }
+    }
+
+    /** The colour of the solid wallpaper in play (just picked, or saved for this theme), if any. */
+    private fun lastSolidWallpaperColor(pending: Uri?): Int {
+        val uri = pending ?: getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getString(getCurrentThemeWallpaperKeys().second, null)?.toUri()
+        val name = uri?.takeIf { it.scheme == "file" }?.lastPathSegment
+        val hex = name?.removePrefix("solid_")?.removeSuffix(".jpg")
+        return hex?.takeIf { name.startsWith("solid_") && it.length == 6 }?.toIntOrNull(16)
+            ?: 0x008080 // the Windows desktop teal
+    }
+
     private fun showWallpaperTargetDialog(
         wallpaperItem: WallpaperItem? = null,
         uri: Uri? = null,
@@ -8413,27 +8556,20 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val windowsDialog = createThemedWindowsDialog()
         windowsDialog.setTitle("Apply Wallpaper To")
 
-        // Get current theme for button styling
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        val selectedTheme = prefs.getString("selected_theme", "Windows XP") ?: "Windows XP"
+        windowsDialog.setWindowSizeToContent()
 
-        // Create content view from XML layout
+        // Create content view from XML layout, dressed in the current shell's skin
+        val theme = themeManager.getSelectedTheme()
         val contentView = layoutInflater.inflate(R.layout.wallpaper_target_dialog_content, null)
+        (contentView as? WinLayout)?.applySkin(WinSkin.of(theme))
+        if (theme is AppTheme.Windows31) dressWin31Controls(contentView)
         windowsDialog.setContentView(contentView)
 
         // Get references to UI elements
         val launcherCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.launcher_checkbox)
         val homeScreenCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.home_screen_checkbox)
         val lockScreenCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.lock_screen_checkbox)
-        val applyButton = contentView.findViewById<TextView>(R.id.apply_button)
-
-        // Set button background based on theme
-        val buttonBackground = if (AppTheme.fromString(selectedTheme).isClassic) {
-            R.drawable.win98_start_menu_border
-        } else {
-            R.drawable.button_xp_background
-        }
-        applyButton.setBackgroundResource(buttonBackground)
+        val applyButton = contentView.findViewById<View>(R.id.apply_button)
 
         // Apply theme fonts to the entire dialog content
         applyThemeFontsToDialog(contentView)
@@ -8441,7 +8577,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Apply button click handler
         applyButton.setOnClickListener {
             playClickSound()
-            setCursorBusy()
 
             if (launcherCheckbox.isChecked) {
                 if (wallpaperItem != null) {
@@ -8451,16 +8586,27 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 }
             }
 
-            if (homeScreenCheckbox.isChecked || lockScreenCheckbox.isChecked) {
-                if (wallpaperItem != null) {
-                    applyWallpaperToDevice(wallpaperItem, homeScreenCheckbox.isChecked, lockScreenCheckbox.isChecked)
-                } else if (drawable != null) {
-                    applyWallpaperToDeviceFromDrawable(drawable, homeScreenCheckbox.isChecked, lockScreenCheckbox.isChecked)
-                }
-            }
-
+            val setHome = homeScreenCheckbox.isChecked
+            val setLock = lockScreenCheckbox.isChecked
             floatingWindowManager.removeWindow(windowsDialog)
-            setCursorNormal()
+
+            // The phone's own wallpapers take WallpaperManager seconds to write and crop, so
+            // that goes off the main thread, with the hourglass up until it is done.
+            if (setHome || setLock) {
+                holdBusyCursor()
+                lifecycleScope.launch {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (wallpaperItem != null) {
+                            applyWallpaperToDevice(wallpaperItem, setHome, setLock)
+                        } else if (drawable != null) {
+                            applyWallpaperToDeviceFromDrawable(drawable, setHome, setLock)
+                        }
+                    }
+                    releaseBusyCursor()
+                }
+            } else {
+                setCursorNormal()
+            }
         }
 
         // Set close listener to restore cursor if dialog is closed without applying
@@ -10671,8 +10817,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
                 val drawable = bitmap.toDrawable(resources)
 
-                // Take persistent URI permission to survive app updates
-                try {
+                // Take persistent URI permission to survive app updates. A solid colour is
+                // our own file:// and has none to take.
+                if (uri.scheme == android.content.ContentResolver.SCHEME_CONTENT) try {
                     contentResolver.takePersistableUriPermission(
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -16221,13 +16368,41 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         cursorEffect.bringToFront()
 
 
-        // Only start hide timer when not moving (i.e., on touch up)
-        if (!isMoving) {
+        // Only start hide timer when not moving (i.e., on touch up), and not while the
+        // hourglass is up for work still going on
+        if (!isMoving && !busyCursorHeld) {
             cursorRunnable = Runnable {
                 cursorEffect.visibility = View.GONE
             }
             cursorHandler.postDelayed(cursorRunnable!!, 2000)
         }
+    }
+
+    /** Set while [holdBusyCursor] keeps the hourglass on screen. */
+    private var busyCursorHeld = false
+
+    /**
+     * Shows the hourglass where the cursor last was and keeps it there, past the usual hide
+     * after a tap, until [releaseBusyCursor] - for work that takes a while in the background.
+     */
+    private fun holdBusyCursor() {
+        if (!::cursorEffect.isInitialized) return
+        setCursorBusy()
+        if (!isCursorVisible()) return
+        busyCursorHeld = true
+        cursorRunnable?.let { cursorHandler.removeCallbacks(it) }
+        cursorEffect.visibility = View.VISIBLE
+        cursorEffect.bringToFront()
+    }
+
+    /** Puts the pointer back after [holdBusyCursor], and lets it hide as it normally would. */
+    private fun releaseBusyCursor() {
+        if (!::cursorEffect.isInitialized) return
+        busyCursorHeld = false
+        setCursorNormal()
+        cursorRunnable?.let { cursorHandler.removeCallbacks(it) }
+        cursorRunnable = Runnable { cursorEffect.visibility = View.GONE }
+        cursorHandler.postDelayed(cursorRunnable!!, 2000)
     }
 
     // Switch cursor to busy (hourglass) state

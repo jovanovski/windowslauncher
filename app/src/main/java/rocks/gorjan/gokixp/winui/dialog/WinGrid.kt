@@ -30,8 +30,15 @@ interface WinHost {
     val skin: WinSkin
 }
 
-/** The scale in force here, or a guess from the display density outside a [WinLayout]. */
-fun View.winUnit(): Float = winHost()?.unitPx ?: (resources.displayMetrics.density * 0.9f)
+/**
+ * How many device pixels one design pixel is worth in every dialog built from this kit, so
+ * buttons, labels and edit fields come out the same size from one window to the next.
+ */
+fun winStandardUnit(context: android.content.Context): Float =
+    context.resources.displayMetrics.density * 0.9f
+
+/** The scale in force here, or the standard one outside a [WinLayout]. */
+fun View.winUnit(): Float = winHost()?.unitPx ?: winStandardUnit(context)
 
 /** The skin in force here; Windows Classic when a control is used outside a [WinLayout]. */
 fun View.winSkin(): WinSkin = winHost()?.skin ?: ClassicSkin

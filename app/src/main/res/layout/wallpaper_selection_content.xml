@@ -95,7 +95,7 @@
             app:layout_winH="23"
             app:winText="&amp;Browse..." />
 
-        <!-- Windows greys these two out until a pattern is in play, and so do we. -->
+        <!-- Windows greys these two out until a picture is in play, and so do we. -->
         <rocks.gorjan.gokixp.winui.dialog.WinLabel
             android:enabled="false"
             app:layout_winX="304"
@@ -112,13 +112,14 @@
             app:layout_winH="21"
             app:winText="Center" />
 
+        <!-- Where 98 had Pattern...: a plain colour for a wallpaper instead of a picture. -->
         <rocks.gorjan.gokixp.winui.dialog.WinButton
-            android:enabled="false"
+            android:id="@+id/color_wallpaper_button"
             app:layout_winX="304"
             app:layout_winY="346"
             app:layout_winW="75"
             app:layout_winH="23"
-            app:winText="&amp;Pattern..." />
+            app:winText="Color..." />
 
     </rocks.gorjan.gokixp.winui.dialog.WinLayout>
 

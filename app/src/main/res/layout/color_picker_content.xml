@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The Color dialog, its basic colours half. Laid out in design pixels like Display Properties;
+    the 48 swatches are added from code into color_grid, 26 x 20 apart.
+-->
+<rocks.gorjan.gokixp.winui.dialog.WinLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clickable="true"
+    app:winFace="true"
+    app:winDesignWidth="222"
+    app:winDesignHeight="214">
+
+    <rocks.gorjan.gokixp.winui.dialog.WinLabel
+        app:layout_winX="6"
+        app:layout_winY="6"
+        app:layout_winW="120"
+        app:layout_winH="12"
+        app:winText="Basic colors:" />
+
+    <rocks.gorjan.gokixp.winui.dialog.WinLayout
+        android:id="@+id/color_grid"
+        app:layout_winX="5"
+        app:layout_winY="20"
+        app:layout_winW="212"
+        app:layout_winH="120" />
+
+    <rocks.gorjan.gokixp.winui.dialog.WinColorSwatch
+        android:id="@+id/color_preview"
+        app:layout_winX="5"
+        app:layout_winY="148"
+        app:layout_winW="64"
+        app:layout_winH="28" />
+
+    <rocks.gorjan.gokixp.winui.dialog.WinLabel
+        app:layout_winX="84"
+        app:layout_winY="157"
+        app:layout_winW="30"
+        app:layout_winH="12"
+        app:winText="Hex:" />
+
+    <rocks.gorjan.gokixp.winui.dialog.WinEditText
+        android:id="@+id/color_hex_input"
+        android:inputType="textNoSuggestions|textCapCharacters"
+        android:maxLength="7"
+        android:imeOptions="actionDone"
+        android:singleLine="true"
+        android:gravity="center_vertical|start"
+        app:winPadStart="2"
+        app:winPadTop="0"
+        app:winPadEnd="2"
+        app:layout_winX="114"
+        app:layout_winY="152"
+        app:layout_winW="101"
+        app:layout_winH="21" />
+
+    <rocks.gorjan.gokixp.winui.dialog.WinButton
+        android:id="@+id/color_ok_button"
+        app:layout_winX="61"
+        app:layout_winY="186"
+        app:layout_winW="75"
+        app:layout_winH="23"
+        app:winText="OK" />
+
+    <rocks.gorjan.gokixp.winui.dialog.WinButton
+        android:id="@+id/color_cancel_button"
+        app:layout_winX="142"
+        app:layout_winY="186"
+        app:layout_winW="75"
+        app:layout_winH="23"
+        app:winText="Cancel" />
+
+</rocks.gorjan.gokixp.winui.dialog.WinLayout>

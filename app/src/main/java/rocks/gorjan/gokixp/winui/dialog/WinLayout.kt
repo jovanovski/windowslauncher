@@ -90,16 +90,23 @@ open class WinLayout @JvmOverloads constructor(
         if (host != null) {
             unitPx = host.unitPx
         } else {
-            // The dialog decides the scale. Fit the whole design box so nothing is ever cut
-            // off, however the window has been resized.
-            val byWidth = if (wMode == MeasureSpec.UNSPECIFIED) unitPx else wSize / designWidth.toFloat()
-            val byHeight = if (hMode == MeasureSpec.UNSPECIFIED) byWidth else hSize / designHeight.toFloat()
-            unitPx = min(byWidth, byHeight)
+            // One scale for every dialog, as in a real OS: a button is 23 design pixels tall
+            // wherever it is, and the window is sized to its content rather than the other way
+            // round. Only when the room given is too small for the design box - a narrow phone -
+            // does it shrink, so nothing is ever cut off.
+            val standard = winStandardUnit(context)
+            val byWidth = if (wMode == MeasureSpec.UNSPECIFIED) standard else wSize / designWidth.toFloat()
+            val byHeight = if (hMode == MeasureSpec.UNSPECIFIED) standard else hSize / designHeight.toFloat()
+            unitPx = min(standard, min(byWidth, byHeight))
         }
 
         val designW = (designWidth * unitPx).roundToInt()
         val designH = (designHeight * unitPx).roundToInt()
-        val width = if (wMode == MeasureSpec.UNSPECIFIED) designW else wSize
+        val width = when (wMode) {
+            MeasureSpec.EXACTLY -> wSize
+            MeasureSpec.AT_MOST -> min(wSize, designW)
+            else -> designW
+        }
         val height = when (hMode) {
             MeasureSpec.EXACTLY -> hSize
             MeasureSpec.AT_MOST -> min(hSize, designH)
@@ -147,7 +154,9 @@ open class WinLayout @JvmOverloads constructor(
         val top = offsetY
         val right = width - offsetX
         val bottom = height - offsetY
-        if (paintsFace) e.fill(left, top, right, bottom, skin.face)
+        // The face goes edge to edge, so a window wider than the design box (a long title,
+        // a user resize) shows no bare strips either side of the centred content.
+        if (paintsFace) e.fill(0f, 0f, width.toFloat(), height.toFloat(), skin.face)
         if (frame == FRAME_LIST) {
             canvas.save()
             canvas.translate(left, top)

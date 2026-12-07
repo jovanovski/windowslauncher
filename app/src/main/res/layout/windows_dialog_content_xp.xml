@@ -26,8 +26,11 @@
             android:clipToOutline="true"
             android:orientation="horizontal">
 
-            <RelativeLayout
-                android:layout_width="wrap_content"
+            <!-- A FrameLayout, not a RelativeLayout: a wrap_content RelativeLayout hands its
+                 match_parent children the whole width on offer, which stretched a window sized
+                 to its content right across the screen. -->
+            <FrameLayout
+                android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
                 <LinearLayout
@@ -108,7 +111,7 @@
                         android:scaleType="fitXY"
                         android:src="@drawable/xp_title_bar_close" />
                 </LinearLayout>
-            </RelativeLayout>
+            </FrameLayout>
         </LinearLayout>
 
         <!-- Content Area with Border (excluding top) -->

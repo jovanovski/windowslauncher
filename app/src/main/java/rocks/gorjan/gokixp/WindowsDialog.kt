@@ -582,6 +582,19 @@ class WindowsDialog @JvmOverloads constructor(
         if (heightDp != null) { naturalHeightDp = heightDp; naturalHeightPercent = null }
     }
 
+    /**
+     * Sizes the window to its content, both ways - for content with a fixed size of its own,
+     * such as a WinLayout dialog, so its controls keep the one standard scale.
+     */
+    fun setWindowSizeToContent() {
+        windowFrame.updateLayoutParams<FrameLayout.LayoutParams> {
+            width = FrameLayout.LayoutParams.WRAP_CONTENT
+            height = FrameLayout.LayoutParams.WRAP_CONTENT
+        }
+        naturalWidthDp = null; naturalWidthPercent = null
+        naturalHeightDp = null; naturalHeightPercent = null
+    }
+
     fun setWindowSizePercentage(widthPercent: Float? = null, heightPercent: Float? = null) {
         val display = resources.displayMetrics
         windowFrame.updateLayoutParams<FrameLayout.LayoutParams> {
