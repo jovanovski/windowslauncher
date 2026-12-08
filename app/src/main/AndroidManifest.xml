@@ -78,7 +78,7 @@
             android:stateNotNeeded="true"
             android:alwaysRetainTaskState="true"
             android:screenOrientation="fullUser"
-            android:configChanges="orientation|screenSize|screenLayout">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
