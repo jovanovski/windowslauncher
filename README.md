@@ -27,6 +27,7 @@ Looking for the Windows Phone 8 launcher? It's [moved to it's own repo](https://
     -   IE 6/7 - works as a browser (hold the homepage button to set current page as homepage)
     -   Winamp - plays local MP3 files
     -   Notepad - for storing notes but included tabs as well
+    -   MS-DOS Prompt / Command Prompt - a working console over your phone storage (DIR, CD, COPY, TYPE, DEL and friends), worded for the selected theme; type a program name such as NOTEPAD to start it
     -   Paint - the sixteen tools, the palette and the pixel-exact drawing, with pinch to zoom; opens and saves BMP, PNG and JPEG
     -   Phone Dialer - working phone with basic features and speed dial
     -   6 games: Minesweeper, Solitare, FreeCell (the original game numbers 1-32000 deal the same cards), Hearts (with three computer players), 3D Pinball Space Cadet and Desktop Destroyer (stress.exe) - the original Gemtree game's art and sounds, wrecking a snapshot of your actual desktop

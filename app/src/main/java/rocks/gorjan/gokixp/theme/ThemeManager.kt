@@ -380,6 +380,13 @@ class ThemeManager(private val context: Context) {
     }
 
 
+    fun getCommandPromptIcon(): Int = when (getSelectedTheme()){
+        AppTheme.WindowsClassic -> R.drawable.command_prompt_icon_98
+        AppTheme.Windows31 -> R.drawable.win31_msdos
+        AppTheme.WindowsXP, AppTheme.WindowsVista, AppTheme.Windows7 -> R.drawable.command_prompt_icon
+    }
+
+
     fun getClockIcon(): Int = when (getSelectedTheme()){
         AppTheme.WindowsClassic -> R.drawable.icon_clock_98
         AppTheme.Windows31 -> R.drawable.win31_clock
