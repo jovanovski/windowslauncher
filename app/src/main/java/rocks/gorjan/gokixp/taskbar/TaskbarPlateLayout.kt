@@ -29,11 +29,12 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 /**
- * The taskbar buttons of the XP, Classic and Vista themes. On the inner screen of a foldable
+ * The taskbar buttons of the XP, Classic and Vista themes on a foldable. On its inner screen
  * there is room for what the real taskbar showed: a plate per open program with its icon and
  * title, Android apps started from the launcher included. On the cover screen the same
  * programs are there as the theme's compact icon squares. Windows 3.1 and 7 have their own
- * ideas of a taskbar and are not touched.
+ * ideas of a taskbar and are not touched, and neither is the taskbar of a device with one
+ * screen: nothing is hooked there and no app is remembered.
  */
 class TaskbarPlateLayout(private val activity: MainActivity) {
 
@@ -85,7 +86,7 @@ class TaskbarPlateLayout(private val activity: MainActivity) {
             it.removeOnLayoutChangeListener(layoutListener)
         }
         this.container = null
-        if (!usesPlates(activity.themeManager.getSelectedTheme())) return
+        if (!FoldState.isFoldable(activity) || !usesPlates(activity.themeManager.getSelectedTheme())) return
 
         this.container = container
         lastWidth = container.width
@@ -109,11 +110,6 @@ class TaskbarPlateLayout(private val activity: MainActivity) {
         busy = true
         try {
             val inner = FoldState.slot(activity).profile == ScreenProfile.INNER
-            // A phone with one screen keeps the taskbar it has always had
-            if (!inner && !FoldState.isFoldable(activity)) {
-                restoreCompact(c)
-                return
-            }
             val chevron = syncPrograms(c, inner, available)
             if (inner) {
                 layoutPlates(c, available - chevron)
@@ -127,6 +123,7 @@ class TaskbarPlateLayout(private val activity: MainActivity) {
 
     /** An Android app was started from the launcher. */
     fun appLaunched(packageName: String) {
+        if (!FoldState.isFoldable(activity)) return
         if (!runningApps.launched(packageName)) return
         relayout()
     }

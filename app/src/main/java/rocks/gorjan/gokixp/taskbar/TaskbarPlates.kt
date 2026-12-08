@@ -34,20 +34,34 @@ object TaskbarPlates {
     }
 }
 
-/** Android apps started from the launcher, oldest first. */
-class RunningApps {
+/**
+ * The Android apps started from the launcher most recently, in the order they first got a
+ * plate. The launcher is never told when an app exits, so the list cannot follow what is
+ * really running: it holds at most [limit] apps, and the one that has gone longest without
+ * being started or brought back makes room for a new one.
+ */
+class RunningApps(private val limit: Int = MAX_APPS) {
     private val running = mutableListOf<String>()
+    private val lastUsed = mutableMapOf<String, Long>()
+    private var clock = 0L
 
     val packages: List<String> get() = running.toList()
 
-    /** Returns false when the app already had a plate; it stays where it is. */
+    /** Returns false when the plates are the same as before: the app had one and keeps its place. */
     fun launched(packageName: String): Boolean {
+        lastUsed[packageName] = ++clock
         if (packageName in running) return false
         running.add(packageName)
+        while (running.size > limit) close(running.minBy { lastUsed.getValue(it) })
         return true
     }
 
     fun close(packageName: String) {
         running.remove(packageName)
+        lastUsed.remove(packageName)
+    }
+
+    companion object {
+        const val MAX_APPS = 6
     }
 }

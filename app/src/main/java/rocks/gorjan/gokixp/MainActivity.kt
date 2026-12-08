@@ -12906,6 +12906,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     }
 
                     if (changed) {
+                        // Only a foldable has plates, and this may be the moment it became one
+                        findViewById<LinearLayout>(R.id.taskbar_empty_space)?.let { taskbarPlates.attach(it) }
                         saveDesktopIcons()
                         arrangeDesktopWhenSettled(5)
                     }
