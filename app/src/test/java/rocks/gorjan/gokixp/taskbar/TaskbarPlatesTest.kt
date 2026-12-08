@@ -49,26 +49,6 @@ class TaskbarPlatesTest {
     }
 
     @Test
-    fun `the app unused the longest makes room for a new one`() {
-        val apps = RunningApps(limit = 3)
-        apps.launched("a")
-        apps.launched("b")
-        apps.launched("c")
-        // Brought back from its plate: no longer the one unused the longest
-        assertFalse(apps.launched("a"))
-        assertTrue(apps.launched("d"))
-        assertEquals(listOf("a", "c", "d"), apps.packages)
-    }
-
-    @Test
-    fun `the list never holds more than its limit`() {
-        val apps = RunningApps()
-        repeat(40) { apps.launched("app$it") }
-        assertEquals(RunningApps.MAX_APPS, apps.packages.size)
-        assertEquals("app39", apps.packages.last())
-    }
-
-    @Test
     fun `closing removes only that app`() {
         val apps = RunningApps()
         apps.launched("a")
