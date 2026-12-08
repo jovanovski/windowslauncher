@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -33,6 +34,8 @@ import java.util.concurrent.Executors
  * Commands run on a single background thread so that a big DIR or COPY never stalls the UI,
  * and the live line is see-through until the answer is back. It is never really hidden, since
  * that would take the focus, and the keyboard with it, away from the field.
+ *
+ * @throws java.io.IOException if [root] cannot be reached
  */
 class CommandPromptApp(
     private val context: Context,
@@ -60,6 +63,7 @@ class CommandPromptApp(
     private lateinit var liveLine: LinearLayout
     private lateinit var promptView: TextView
     private lateinit var input: EditText
+    private val keyboardWatcher = ViewTreeObserver.OnGlobalLayoutListener { stayAboveKeyboard() }
 
     fun setupApp(): View {
         scroller = ui.scroller()
@@ -118,7 +122,11 @@ class CommandPromptApp(
         applyAttribute(DosInterpreter.DEFAULT_ATTRIBUTE)
         append(interpreter.banner())
         promptView.text = interpreter.prompt()
-        scroller.viewTreeObserver.addOnGlobalLayoutListener { stayAboveKeyboard() }
+        // Added and removed with the window: the observer belongs to the activity and outlives this view
+        scroller.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = v.viewTreeObserver.addOnGlobalLayoutListener(keyboardWatcher)
+            override fun onViewDetachedFromWindow(v: View) = v.viewTreeObserver.removeOnGlobalLayoutListener(keyboardWatcher)
+        })
         scroller.post { focusInput() }
         return scroller
     }

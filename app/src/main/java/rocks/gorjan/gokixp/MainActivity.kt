@@ -8748,14 +8748,23 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         windowsDialog.setTaskbarIcon(themeManager.getCommandPromptIcon())
 
         val programs = getSystemAppsList().mapNotNull { app -> app.exeName?.let { it.lowercase().removeSuffix(".exe") to app.packageName } }.toMap()
-        val app = CommandPromptApp(
-            context = this,
-            era = era,
-            root = android.os.Environment.getExternalStorageDirectory(),
-            programs = programs,
-            launch = { packageName -> runOnUiThread { launchSystemApp(packageName) } },
-            onCloseWindow = { windowsDialog.closeWindow() }
-        )
+        val app = try {
+            CommandPromptApp(
+                context = this,
+                era = era,
+                root = android.os.Environment.getExternalStorageDirectory(),
+                programs = programs,
+                launch = { packageName -> runOnUiThread { launchSystemApp(packageName) } },
+                onCloseWindow = { windowsDialog.closeWindow() }
+            )
+        } catch (e: java.io.IOException) {
+            // The storage can be unmounted or encrypted even though the permission is there
+            showDialogBox(rocks.gorjan.gokixp.apps.dialogbox.DialogType.ERROR, "C:\\ is not accessible")
+            return
+        } catch (e: SecurityException) {
+            showDialogBox(rocks.gorjan.gokixp.apps.dialogbox.DialogType.ERROR, "C:\\ is not accessible")
+            return
+        }
         windowsDialog.setContentView(app.setupApp())
         windowsDialog.setMaximizable(true)
         windowsDialog.setWindowSizePercentage(90f, 50f)

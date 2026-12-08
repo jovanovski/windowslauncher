@@ -36,11 +36,14 @@ data class DosResult(
  *
  * It never starts a process: every command is implemented here, and a bare program name only
  * asks [launch] to open one of the launcher's own apps. No path can leave [rootDir]; paths are
- * checked on their resolved form so a symlink inside the tree cannot lead out either.
+ * checked on their resolved form so a symlink inside the tree cannot lead out either, and so is
+ * every file a wildcard finds. Nothing is deleted or overwritten without a yes.
  *
  * Not thread-safe by design. The window calls it from one background thread so that copying
  * or listing a big folder never blocks the UI, and reads [prompt] and [awaitingAnswer] from
  * the main thread, which is why those two fields are volatile.
+ *
+ * @throws IOException if [rootDir] cannot be reached, for example while the storage is unmounted
  */
 class DosInterpreter(
     rootDir: File,
@@ -447,7 +450,8 @@ class DosInterpreter(
     private fun sourceFiles(spec: Spec): List<File> {
         if (spec.pattern == null) return listOf(spec.target.file).filter { it.isFile }
         val match = globMatcher(spec.pattern)
-        return byName(spec.target.file.listFiles()?.filter { it.isFile && match(it.name) } ?: emptyList())
+        // The folder was checked by resolve; a file in it can still be a link that leads out
+        return byName(spec.target.file.listFiles()?.filter { it.isFile && match(it.name) && isInsideRoot(it) } ?: emptyList())
     }
 
     /** Runs the copies from [start] on, stopping at the first one that needs an answer. */
@@ -458,7 +462,7 @@ class DosInterpreter(
             val (src, dst) = jobs[i]
             when {
                 realPath(src) == realPath(dst) -> sb.append("File cannot be copied onto itself\n")
-                dst.isDirectory -> sb.append("$ACCESS_DENIED\n")
+                dst.isDirectory || !isInsideRoot(dst) -> sb.append("$ACCESS_DENIED\n")
                 dst.exists() -> {
                     val index = i
                     val soFar = copied
@@ -516,16 +520,20 @@ class DosInterpreter(
                 sb.append(if (nt) "Could Not Find ${displayPath(spec.target.segs).trimEnd('\\')}\\${spec.pattern ?: params[i]}\n" else "File not found\n")
                 continue
             }
-            if (matchesAll(spec.pattern)) {
-                pending = { answer ->
-                    val out = StringBuilder()
-                    if (answer.startsWith("y", ignoreCase = true)) deleteAll(files, out)
-                    delFrom(params, i + 1, out)
-                }
-                sb.append("All files in directory will be deleted!\nAre you sure (Y/N)? ")
-                return DosResult(sb.toString())
+            // C: is the user's real storage and there is no Recycle Bin behind it, so every DEL asks
+            pending = { answer ->
+                val out = StringBuilder()
+                if (answer.startsWith("y", ignoreCase = true)) deleteAll(files, out)
+                delFrom(params, i + 1, out)
             }
-            deleteAll(files, sb)
+            sb.append(
+                when {
+                    spec.pattern == null -> "${displayPath(spec.target.segs)}, Delete (Y/N)? "
+                    matchesAll(spec.pattern) -> "All files in directory will be deleted!\nAre you sure (Y/N)? "
+                    else -> "${files.size} file(s) matching ${spec.pattern} in ${displayPath(spec.target.segs)} will be deleted!\nAre you sure (Y/N)? "
+                }
+            )
+            return DosResult(sb.toString())
         }
         return DosResult(sb.toString())
     }
@@ -617,10 +625,10 @@ class DosInterpreter(
             "color" to "Sets the console colors, for example COLOR 0A.\nCOLOR [attr]",
             "copy" to "Copies one or more files to another location.\nCOPY source destination",
             "date" to "Displays the date.\nDATE",
-            "del" to "Deletes one or more files.\nDEL names",
+            "del" to "Deletes one or more files, after asking.\nDEL names",
             "dir" to "Displays a list of files and subdirectories.\nDIR [path][pattern] [/W] [/P]",
             "echo" to "Displays messages.\nECHO [message]",
-            "erase" to "Deletes one or more files.\nERASE names",
+            "erase" to "Deletes one or more files, after asking.\nERASE names",
             "exit" to "Quits the command interpreter.\nEXIT",
             "help" to "Provides help information for commands.\nHELP [command]",
             "md" to "Creates a directory.\nMD directory",

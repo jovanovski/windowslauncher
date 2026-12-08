@@ -152,14 +152,87 @@ class DosInterpreterTest {
     }
 
     @Test
-    fun `del of one file or a narrow pattern does not ask and a folder is refused`() {
+    fun `del of one file asks first`() {
         val sh = shell()
+        assertEquals("C:\\a.txt, Delete (Y/N)? ", sh.execute("del a.txt").output)
+        assertTrue(sh.awaitingAnswer)
+        assertTrue(File(root, "a.txt").exists())
+        sh.execute("n")
+        assertTrue(File(root, "a.txt").exists())
         sh.execute("del a.txt")
+        sh.execute("y")
         assertFalse(File(root, "a.txt").exists())
         assertFalse(sh.awaitingAnswer)
+    }
+
+    @Test
+    fun `del of a narrow pattern asks first and says how many files go`() {
+        val sh = shell()
+        File(root, "Docs/one.jpg").writeText("1")
+        File(root, "Docs/two.JPG").writeText("2")
+        val asked = sh.execute("del docs\\*.jpg")
+        assertEquals("2 file(s) matching *.jpg in C:\\Docs will be deleted!\nAre you sure (Y/N)? ", asked.output)
+        assertTrue(File(root, "Docs/one.jpg").exists())
+        // Anything but a yes keeps the files, an empty line included
+        sh.execute("")
+        assertFalse(sh.awaitingAnswer)
+        assertTrue(File(root, "Docs/one.jpg").exists())
+        assertTrue(File(root, "Docs/two.JPG").exists())
+        sh.execute("del docs\\*.jpg")
+        sh.execute("yes")
+        assertFalse(File(root, "Docs/one.jpg").exists())
+        assertFalse(File(root, "Docs/two.JPG").exists())
+        assertTrue(File(root, "Docs/readme.txt").exists())
+    }
+
+    @Test
+    fun `del of several names asks for each of them`() {
+        val sh = shell()
+        sh.execute("del a.txt b.txt")
+        assertTrue(sh.awaitingAnswer)
+        val second = sh.execute("n")
+        assertEquals("C:\\b.txt, Delete (Y/N)? ", second.output)
+        sh.execute("y")
+        assertFalse(sh.awaitingAnswer)
+        assertTrue(File(root, "a.txt").exists())
+        assertFalse(File(root, "b.txt").exists())
+    }
+
+    @Test
+    fun `del refuses a folder and reports a missing file without asking`() {
+        val sh = shell()
         assertEquals("Access is denied.\n", sh.execute("del docs").output)
+        assertFalse(sh.awaitingAnswer)
         assertTrue(File(root, "Docs/readme.txt").exists())
         assertEquals("File not found\n", shell(DosEra.WIN98).execute("del nothing.txt").output)
+    }
+
+    @Test
+    fun `a wildcard does not pick up a file that is a link out of the root`() {
+        val outer = tmp.newFile("secret.txt").apply { writeText("secret") }
+        try {
+            Files.createSymbolicLink(File(root, "leak.txt").toPath(), outer.toPath())
+        } catch (e: Exception) {
+            assumeTrue("symlinks unavailable here", false)
+        }
+        val sh = shell()
+        sh.execute("copy *.txt docs")
+        assertTrue(File(root, "Docs/a.txt").exists())
+        assertFalse(File(root, "Docs/leak.txt").exists())
+        sh.execute("del *.txt")
+        sh.execute("y")
+        assertFalse(File(root, "a.txt").exists())
+        assertEquals("secret", outer.readText())
+    }
+
+    @Test
+    fun `a root that cannot be reached is an IOException`() {
+        try {
+            shell(base = File(root, "gone"))
+            org.junit.Assert.fail("expected an IOException")
+        } catch (e: java.io.IOException) {
+            // The window turns this into an error box
+        }
     }
 
     @Test
