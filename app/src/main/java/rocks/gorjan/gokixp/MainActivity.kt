@@ -690,6 +690,14 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 "system.clock", "system.command_prompt", "system.internet_explorer",
                 "system.notepad", "system.paint", "system.explorer"
             )
+        /** Windows' own names for programs whose exe name here is a different one. */
+        private val PROGRAM_ALIASES = mapOf(
+            "sol" to "system.solitare",
+            "solitaire" to "system.solitare",
+            "winmine" to "system.minesweeper",
+            "command" to "system.command_prompt",
+            "iexplorer" to "system.internet_explorer"
+        )
         private val ACCESSORIES_PROGRAMS =
             (ACCESSORIES_ENTERTAINMENT + ACCESSORIES_GAMES + ACCESSORIES_OWN).toSet()
 
@@ -4118,6 +4126,15 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             return
         }
 
+        // A program name, as typed into the real Run box: cmd, mspaint.exe, C:\WINDOWS\SOL.EXE
+        val program = query.lowercase().substringAfterLast('\\').removeSuffix(".exe")
+        runnablePrograms()[program]?.let { packageName ->
+            // In the order a row of the list does it
+            launchSystemApp(packageName)
+            hideStartMenu()
+            return
+        }
+
         if (appsAdapter?.launchFirstResult() == true) {
             Log.d("MainActivity", "Enter launched first search result for '$query'")
             return
@@ -4126,6 +4143,14 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         openSearchWithQuery(query)
         hideStartMenu()
     }
+
+    /**
+     * The launcher's own programs by the name Run and the Command Prompt know them by: each
+     * one's exe name without ".exe", plus the real Windows names where ours differ.
+     */
+    private fun runnablePrograms(): Map<String, String> =
+        getSystemAppsList().mapNotNull { app -> app.exeName?.let { it.lowercase().removeSuffix(".exe") to app.packageName } }.toMap() +
+            PROGRAM_ALIASES
 
     private fun openSearchWithQuery(query: String) {
         // Open Internet Explorer floating window with Google search
@@ -9010,7 +9035,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         windowsDialog.setTitle(era.windowTitle)
         windowsDialog.setTaskbarIcon(themeManager.getCommandPromptIcon())
 
-        val programs = getSystemAppsList().mapNotNull { app -> app.exeName?.let { it.lowercase().removeSuffix(".exe") to app.packageName } }.toMap()
+        val programs = runnablePrograms()
         val app = try {
             CommandPromptApp(
                 context = this,
