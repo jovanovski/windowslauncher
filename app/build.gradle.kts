@@ -10,8 +10,8 @@ android {
         applicationId = "rocks.gorjan.gokixp"
         minSdk = 29
         targetSdk = 36
-        versionCode = 31
-        versionName = "2.1.8"
+        versionCode = 32
+        versionName = "2.1.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
