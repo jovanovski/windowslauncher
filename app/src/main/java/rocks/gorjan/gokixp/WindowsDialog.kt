@@ -765,9 +765,12 @@ class WindowsDialog @JvmOverloads constructor(
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     isResizing = false
-                    // Store initial dimensions
-                    initialWidth = windowFrame.width
-                    initialHeight = windowFrame.height
+                    // Store initial dimensions. A window scaled down to fit (see enlargement)
+                    // starts from the size it is shown at: the finger moves in screen pixels,
+                    // and every size from here on fits the overlay, so the window is drawn at
+                    // full scale for the whole drag instead of being re-fitted on each step.
+                    initialWidth = shownWidth
+                    initialHeight = shownHeight
                     resizeInitialTouchX = event.rawX
                     resizeInitialTouchY = event.rawY
                     true

@@ -11,9 +11,14 @@ import com.google.gson.JsonParser
  */
 object DesktopArrangement {
 
+    /** Set on a saved icon that has to be given a free cell when it is next loaded. */
+    const val NEEDS_CELL = "needsCell"
+
     /**
      * The icons of [current] in the cells they have in [remembered]; both are the saved icon list.
-     * Icons that were added or moved to another folder since have no cell there and get a free one.
+     * Icons that were added or moved to another folder since have no cell there. They are marked
+     * with [NEEDS_CELL] so the desktop gives them a free one instead of the cell their old x/y
+     * falls in, which belongs to another size and may be taken.
      */
     fun restore(current: String, remembered: String): String {
         val places = JsonParser.parseString(remembered).asJsonArray.map { it.asJsonObject }.associateBy { it["id"].asString }
@@ -23,6 +28,7 @@ object DesktopArrangement {
             val place = places[icon["id"].asString]?.takeIf { it.folder() == icon.folder() }
             icon.keySet().filter(::isPlace).forEach { icon.remove(it) }
             place?.entrySet()?.filter { isPlace(it.key) }?.forEach { icon.add(it.key, it.value) }
+            if (icon.folder() == null && icon.keySet().none { it.endsWith("GridIndex") }) icon.addProperty(NEEDS_CELL, true)
         }
         return GsonBuilder().create().toJson(icons)
     }

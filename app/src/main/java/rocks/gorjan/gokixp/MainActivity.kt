@@ -3812,6 +3812,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
 
         startMenuContainer.layoutParams = layoutParams
+        // The copy may be from before a rotation, and its shrink margins with it
+        if (!isKeyboardOpen) applyStartMenuShrink()
     }
     
     private fun loadInstalledApps() {
@@ -4255,6 +4257,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             originalStartMenuLayoutParams?.let { originalParams ->
                 val startMenuContainer = findViewById<androidx.constraintlayout.widget.ConstraintLayout>(R.id.start_menu_container)
                 startMenuContainer?.layoutParams = originalParams
+                // The copy may be from before a rotation, and its shrink margins with it
+                applyStartMenuShrink()
             }
             // Reset saved params so they get re-saved fresh next time
             originalStartMenuLayoutParams = null
@@ -11558,7 +11562,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val json = prefs.getString(KEY_DESKTOP_ICONS, null) ?: return
 
-        // Icons taken out of a folder below, which need a free slot rather than their old one
+        // Icons taken out of a folder below or new to this UI size, which need a free slot
+        // rather than their old one
         val unfiledIds = mutableSetOf<String>()
 
         try {
@@ -11576,6 +11581,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 val y = (iconData["y"] as Double).toFloat()
                 val id = iconData["id"] as String
                 val savedParentFolderId = iconData["parentFolderId"] as? String
+                if (iconData[DesktopArrangement.NEEDS_CELL] == true) unfiledIds.add(id)
                 val typeStr = iconData["type"] as? String
                 val targetUrl = iconData["targetUrl"] as? String
 
@@ -15818,11 +15824,27 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 ).coerceIn(1f, enlargement)
                 container.scaleX = 1 / startMenuShrink
                 container.scaleY = 1 / startMenuShrink
-                container.updateLayoutParams<RelativeLayout.LayoutParams> {
-                    rightMargin = -(screen.width * (startMenuShrink - 1)).toInt()
-                    if (!isKeyboardOpen) topMargin = -((screen.height - bottomMargin) * (startMenuShrink - 1)).toInt()
-                }
+                // With the keyboard up the menu's height comes from the room above it, which a
+                // rotation changes as well
+                if (isKeyboardOpen && isStartMenuVisible) adjustStartMenuForKeyboard()
+                applyStartMenuShrink()
             }
+        }
+    }
+
+    /**
+     * Sets the margins that make the Start menu's container [startMenuShrink] times as large as
+     * the room it has. They depend on the screen's size, so they are worked out here every time
+     * and never taken from a copy of the layout params, which can be from before a rotation.
+     */
+    private fun applyStartMenuShrink() {
+        if (UiScale.enlargement(this) <= 1f) return
+        val container = findViewById<View>(R.id.start_menu_container)
+        val screen = container.parent as View
+        container.updateLayoutParams<RelativeLayout.LayoutParams> {
+            rightMargin = -(screen.width * (startMenuShrink - 1)).toInt()
+            // While the keyboard is up adjustStartMenuForKeyboard owns the height and the top margin
+            if (!isKeyboardOpen) topMargin = -((screen.height - bottomMargin) * (startMenuShrink - 1)).toInt()
         }
     }
 
