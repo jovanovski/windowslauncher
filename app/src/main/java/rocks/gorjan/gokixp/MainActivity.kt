@@ -1228,7 +1228,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         floatingWindowManager = FloatingWindowManager(this, floatingWindowsContainer)
 
         // Setup foldable device detection
-        FoldState.noteScreenSize(this, resources.configuration.smallestScreenWidthDp)
         lastLayoutSlot = currentSlot()
         setupFoldableDeviceDetection()
 
@@ -13065,14 +13064,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /**
-     * True once the desktop container has the size of the window. After a fold or a turn the
-     * window changes first and the container follows on its next layout pass; insets take a
-     * little off the container, the other screen of a foldable a lot.
+     * True once the desktop container has been laid out for the screen the window is on. On a
+     * device with one screen that is the check there has always been: the container is the same
+     * way round as the screen. A foldable's two screens can be the same way round, so there the
+     * container must also have the size of the window; insets take a little off the container,
+     * the other screen a lot.
      */
     private fun isLayoutSettled(): Boolean {
         val width = desktopContainer.width
         val height = desktopContainer.height
         if (width <= 0 || height <= 0) return false
+        if (!FoldState.isFoldable(this)) {
+            return (width > height) == (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+        }
         val (windowWidth, windowHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bounds = windowManager.currentWindowMetrics.bounds
             Pair(bounds.width(), bounds.height())
@@ -14032,26 +14036,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
 
-        // Not every foldable owns up to a hinge. The second screen size gives it away, and the
-        // inner cells are then filled from the arrangement the big screen has had so far.
-        if (FoldState.noteScreenSize(this, newConfig.smallestScreenWidthDp)) {
-            migrateIconsToFoldSlots(force = true)
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit { putBoolean(KEY_FOLD_SLOTS_MIGRATED, true) }
-            saveDesktopIcons()
-        }
-
         val slot = FoldState.slot(this, newConfig)
         Log.d("MainActivity", "Configuration changed to: $slot")
 
-        // An icon being dragged or a menu being open belongs to the screen that was just left
-        if (slot != lastLayoutSlot) {
-            if (slot.profile != lastLayoutSlot?.profile) screenProfileChanged = true
-            lastLayoutSlot = slot
+        // An icon being dragged or a menu being open belongs to the screen that was just left.
+        // Turning the device keeps them, as it always has.
+        if (slot.profile != lastLayoutSlot?.profile) {
+            screenProfileChanged = true
             onDesktopIconDragEnded()
             exitIconMoveMode()
             hideContextMenu()
             if (isStartMenuVisible) hideStartMenu()
         }
+        lastLayoutSlot = slot
 
         // The wallpaper and any open floating windows re-fit themselves via OnLayoutChangeListeners
         // (see applyWallpaperDrawable and WindowsDialog.setupDialogLayout) once their views are
@@ -14061,15 +14058,17 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /**
-     * The configuration arrives before or after the container has been laid out for it, so
-     * icons are only rearranged and saved once the container has the new window's size. If it
-     * hasn't after [passesLeft] layout passes they are put where they belong without moving
-     * any to another desktop, and nothing is saved.
+     * On a foldable the configuration arrives before or after the container has been laid out
+     * for it, so icons are only rearranged and saved once the container has the new window's
+     * size. If it hasn't after [passesLeft] layout passes they are put where they belong without
+     * moving any to another desktop, and nothing is saved. A device with one screen does not
+     * wait and always saves, as it did before there were fold slots.
      */
     private fun arrangeDesktopWhenSettled(passesLeft: Int) {
         desktopContainer.post {
+            val waits = FoldState.isFoldable(this)
             val settled = isLayoutSettled()
-            if (!settled && passesLeft > 0) {
+            if (waits && !settled && passesLeft > 0) {
                 desktopContainer.doOnNextLayout { arrangeDesktopWhenSettled(passesLeft - 1) }
                 desktopContainer.requestLayout()
                 return@post
@@ -14096,7 +14095,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             // Reflow any icons without position in new orientation
             reflowIconsWithoutPosition(settled)
 
-            if (settled) {
+            if (settled || !waits) {
                 // Save after reflow
                 saveDesktopIcons()
 

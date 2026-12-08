@@ -16,8 +16,6 @@ import rocks.gorjan.gokixp.MainActivity
  */
 object FoldState {
     private const val KEY_FOLD_SEEN = "fold_seen"
-    private const val KEY_SMALL_SCREEN_SEEN = "fold_small_screen_seen"
-    private const val KEY_LARGE_SCREEN_SEEN = "fold_large_screen_seen"
 
     // Hardware doesn't change while the app runs, so ask once
     @Volatile
@@ -29,7 +27,9 @@ object FoldState {
 
     /**
      * True on a device with a second, larger screen: a hinge sensor, or a fold seen earlier
-     * (some devices report no hinge sensor but do report a folding feature).
+     * (some devices report no hinge sensor but do report a folding feature). Screen sizes say
+     * nothing about it: a tablet in split screen and a phone on an external display show the
+     * launcher a small and a large screen as well.
      */
     fun isFoldable(context: Context): Boolean {
         val hardware = hasHingeHardware ?: detectHinge(context).also { hasHingeHardware = it }
@@ -48,21 +48,6 @@ object FoldState {
         prefs.edit { putBoolean(KEY_FOLD_SEEN, true) }
         foldSeen = true
         return true
-    }
-
-    /**
-     * A device that has shown the launcher both a phone sized and a tablet sized screen has
-     * two screens, whatever its sensors say. True only when this call is what made it a known
-     * foldable.
-     */
-    fun noteScreenSize(context: Context, smallestWidthDp: Int): Boolean {
-        if (isFoldable(context)) return false
-        val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val large = smallestWidthDp >= LayoutSlot.INNER_MIN_SMALLEST_WIDTH_DP
-        val key = if (large) KEY_LARGE_SCREEN_SEEN else KEY_SMALL_SCREEN_SEEN
-        if (!prefs.getBoolean(key, false)) prefs.edit { putBoolean(key, true) }
-        val both = prefs.getBoolean(KEY_LARGE_SCREEN_SEEN, false) && prefs.getBoolean(KEY_SMALL_SCREEN_SEEN, false)
-        return both && markFoldSeen(context)
     }
 
     fun slot(context: Context): LayoutSlot = slot(context, context.resources.configuration)

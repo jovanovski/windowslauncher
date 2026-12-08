@@ -33,10 +33,7 @@ object PrefsBackup {
      * Facts about the device the prefs live on. A backup restored on another device must not
      * carry them over: a tablet would think it folds.
      */
-    private val DEVICE_KEYS = setOf(
-        "fold_seen", "fold_small_screen_seen", "fold_large_screen_seen",
-        "fold_slots_migrated", "flip_cells_migrated"
-    )
+    private val DEVICE_KEYS = setOf("fold_seen", "fold_slots_migrated", "flip_cells_migrated")
 
     fun toJson(prefs: SharedPreferences): String {
         val values = mutableMapOf<String, Any?>()
