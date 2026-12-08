@@ -29,12 +29,18 @@ object PrefsBackup {
      */
     private const val TYPES_KEY = "__types__"
 
+    /**
+     * Facts about the device the prefs live on. A backup restored on another device must not
+     * carry them over: a tablet would think it folds.
+     */
+    private val DEVICE_KEYS = setOf("fold_seen", "fold_slots_migrated", "flip_cells_migrated")
+
     fun toJson(prefs: SharedPreferences): String {
         val values = mutableMapOf<String, Any?>()
         val types = mutableMapOf<String, String>()
 
         prefs.all.forEach { (key, value) ->
-            if (key == TYPES_KEY) return@forEach
+            if (key == TYPES_KEY || key in DEVICE_KEYS) return@forEach
             val type = when (value) {
                 is Boolean -> "Boolean"
                 is Int -> "Int"
@@ -68,11 +74,15 @@ object PrefsBackup {
             Log.w(TAG, "Backup has no type map - falling back to inferring number types")
         }
 
+        // Stay as they are on this device
+        val deviceFacts = DEVICE_KEYS.filter { prefs.contains(it) }.associateWith { prefs.getBoolean(it, false) }
+
         prefs.edit {
             clear()
+            deviceFacts.forEach { (key, value) -> putBoolean(key, value) }
             parsed.forEach { (rawKey, value) ->
                 val key = rawKey as? String ?: return@forEach
-                if (key == TYPES_KEY) return@forEach
+                if (key == TYPES_KEY || key in DEVICE_KEYS) return@forEach
 
                 when (value) {
                     is String -> putString(key, value)
