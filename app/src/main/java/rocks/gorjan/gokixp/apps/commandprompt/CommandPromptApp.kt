@@ -88,8 +88,10 @@ class CommandPromptApp(
             background = null
             setPadding(0, 0, 0, 0)
             isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            // Not a password variation: password managers take that as a login field and
+            // offer to fill it. Autofill is switched off for the same reason.
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setOnEditorActionListener { _, _, event ->
                 if (event == null || event.action == KeyEvent.ACTION_DOWN) submit()
