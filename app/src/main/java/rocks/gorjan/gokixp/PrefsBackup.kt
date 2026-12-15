@@ -29,7 +29,11 @@ object PrefsBackup {
      */
     private const val TYPES_KEY = "__types__"
 
-    fun toJson(prefs: SharedPreferences): String {
+    fun toJson(prefs: SharedPreferences): String =
+        GsonBuilder().setPrettyPrinting().create().toJson(snapshot(prefs))
+
+    /** Every entry of [prefs], plus the [TYPES_KEY] map, ready to be written as JSON. */
+    fun snapshot(prefs: SharedPreferences): MutableMap<String, Any?> {
         val values = mutableMapOf<String, Any?>()
         val types = mutableMapOf<String, String>()
 
@@ -52,7 +56,7 @@ object PrefsBackup {
         }
 
         values[TYPES_KEY] = types
-        return GsonBuilder().setPrettyPrinting().create().toJson(values)
+        return values
     }
 
     /**
@@ -62,13 +66,20 @@ object PrefsBackup {
     fun restore(prefs: SharedPreferences, json: String) {
         val parsed = Gson().fromJson(json, Map::class.java) as? Map<*, *>
             ?: throw IllegalArgumentException("Backup is not a JSON object")
+        restore(prefs, parsed)
+    }
 
+    /**
+     * Replaces everything in [prefs] with [parsed], a [snapshot] as Gson reads it back.
+     * [commit] writes it to disk before returning, for callers about to restart the process.
+     */
+    fun restore(prefs: SharedPreferences, parsed: Map<*, *>, commit: Boolean = false) {
         val types = parsed[TYPES_KEY] as? Map<*, *>
         if (types == null) {
             Log.w(TAG, "Backup has no type map - falling back to inferring number types")
         }
 
-        prefs.edit {
+        prefs.edit(commit = commit) {
             clear()
             parsed.forEach { (rawKey, value) ->
                 val key = rawKey as? String ?: return@forEach

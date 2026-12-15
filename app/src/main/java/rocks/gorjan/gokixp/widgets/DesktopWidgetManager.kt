@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import rocks.gorjan.gokixp.AppRestore
 import rocks.gorjan.gokixp.MainActivity
 
 /** Where a widget sits and how big it is, in desktop pixels. */
@@ -32,6 +33,14 @@ data class SavedDesktopWidget(
     val page: Int = 0,
     /** How opaque the widget is drawn, 0..1. Missing from widgets saved before it existed: null, fully opaque. */
     val opacity: Float? = null,
+    /**
+     * Whose widget it is, as a flattened ComponentName. The id above means nothing after a
+     * reinstall; this is what lets a restored desktop put the same widget back in its place.
+     * Missing from widgets saved before it existed: filled in the next time they load.
+     */
+    val provider: String? = null,
+    /** The app's name, for the placeholder that holds its place until it is back. */
+    val label: String? = null,
 )
 
 /**
@@ -58,6 +67,9 @@ class DesktopWidgetManager(
     /** A widget was added, moved or removed (and saved). */
     var onWidgetsChanged: (() -> Unit)? = null
 
+    /** A restored widget's placeholder was long-pressed; screen coordinates. */
+    var onPlaceholderLongPress: ((WidgetPlaceholderView, Float, Float) -> Unit)? = null
+
     private val appWidgetManager = AppWidgetManager.getInstance(activity)
     private val host = AppWidgetHost(activity.applicationContext, HOST_ID)
     private val prefs = activity.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
@@ -65,6 +77,9 @@ class DesktopWidgetManager(
     private val density = activity.resources.displayMetrics.density
 
     private val widgetViews = mutableListOf<DesktopWidgetView>()
+
+    /** Widgets from a restored backup that are not back yet, each holding its place. */
+    private val placeholders = mutableListOf<WidgetPlaceholderView>()
 
     /** The Settings "Widget size" slider: how big widget content is drawn, 1 = as the app made it. */
     var widgetScale: Float = readScale(prefs)
@@ -91,8 +106,17 @@ class DesktopWidgetManager(
             if (name == Context.LAYOUT_INFLATER_SERVICE) inflater else super.getSystemService(name)
     }
 
-    /** A widget part-way through being added: bound or being configured, not on the desktop yet. */
-    private data class PendingAdd(val appWidgetId: Int, val info: AppWidgetProviderInfo, val centerX: Float, val centerY: Float)
+    /**
+     * A widget part-way through being added: bound or being configured, not on the desktop yet.
+     * [restoring] is the placeholder it is coming back into, if it is a restored one.
+     */
+    private data class PendingAdd(
+        val appWidgetId: Int,
+        val info: AppWidgetProviderInfo,
+        val centerX: Float,
+        val centerY: Float,
+        val restoring: WidgetPlaceholderView? = null,
+    )
     private var pending: PendingAdd? = null
 
     private val bindLauncher = activity.registerForActivityResult(
@@ -132,30 +156,130 @@ class DesktopWidgetManager(
         val kept = mutableListOf<SavedDesktopWidget>()
         for (entry in saved) {
             val info = appWidgetManager.getAppWidgetInfo(entry.appWidgetId)
-            if (info == null) {
-                // Its app was uninstalled, or the id didn't survive a restore from backup
-                Log.d(TAG, "Dropping widget ${entry.appWidgetId}: no longer bound")
-                host.deleteAppWidgetId(entry.appWidgetId)
+            val sameWidget = info != null &&
+                (entry.provider == null || entry.provider == info.provider.flattenToString())
+            if (!sameWidget) {
+                if (info != null) host.deleteAppWidgetId(entry.appWidgetId)
+                if (entry.provider != null) {
+                    // Restored from a backup (the id belonged to the old install), or its app
+                    // isn't installed: hold the place until the widget can be put back
+                    Log.d(TAG, "Widget ${entry.provider} waits as a placeholder")
+                    addPlaceholder(entry)
+                    kept.add(entry)
+                } else {
+                    // Its app was uninstalled, and nothing says what it was
+                    Log.d(TAG, "Dropping widget ${entry.appWidgetId}: no longer bound")
+                    host.deleteAppWidgetId(entry.appWidgetId)
+                }
                 continue
             }
-            addWidgetView(entry.appWidgetId, info, entry.x, entry.y, entry.width, entry.height, entry.page)
+            addWidgetView(entry.appWidgetId, info!!, entry.x, entry.y, entry.width, entry.height, entry.page)
                 .opacity = (entry.opacity ?: 1f).coerceIn(MIN_OPACITY, 1f)
             kept.add(entry)
         }
-        if (kept.size != saved.size) save(kept)
+        // Rewritten whenever something went, and to record the provider of widgets saved
+        // before that was kept
+        if (kept.size != saved.size || saved.any { it.provider == null }) save(currentWidgets())
 
         // Ids we hold that nothing on the desktop uses - an add that never finished because the
         // launcher was killed half-way. Each one keeps its provider running for nothing.
-        val inUse = kept.map { it.appWidgetId }.toSet()
+        val inUse = widgetViews.map { it.appWidgetId }.toSet()
         host.appWidgetIds.filter { it !in inUse }.forEach {
             Log.d(TAG, "Releasing orphaned widget id $it")
             host.deleteAppWidgetId(it)
         }
 
+        // Widgets Android lets us bind without asking come straight back
+        restorePlaceholdersSilently()
+
         // Rotation and the keyboard change the desktop's size: keep every widget on it
         container.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob ->
             if (r - l != or_ - ol || b - t != ob - ot) keepWidgetsOnDesktop()
         }
+    }
+
+    // ---- Restored widgets --------------------------------------------------------------
+
+    private fun addPlaceholder(entry: SavedDesktopWidget): WidgetPlaceholderView {
+        val view = WidgetPlaceholderView(activity, entry).apply {
+            onTap = { restoreFromPlaceholder(it) }
+            onLongPress = { v, sx, sy -> onPlaceholderLongPress?.invoke(v, sx, sy) }
+        }
+        view.elevation = 5f * density
+        view.x = entry.x
+        view.y = entry.y
+        container.addView(view, RelativeLayout.LayoutParams(entry.width, entry.height))
+        placeholders.add(view)
+        return view
+    }
+
+    /** Apps may have been installed: placeholders say what a tap will now do. */
+    fun refreshPlaceholders() {
+        restorePlaceholdersSilently()
+        placeholders.forEach { it.refresh() }
+    }
+
+    /**
+     * Puts back every restored widget that needs nothing from the user: its app installed,
+     * no configuration screen it insists on, and binding already allowed - which it is for
+     * every app once the user has ticked "always allow" on Android's consent screen for one.
+     * The rest keep their placeholder until tapped.
+     */
+    private fun restorePlaceholdersSilently() {
+        if (pending != null) return
+        for (view in placeholders.toList()) {
+            val provider = view.entry.provider?.let { android.content.ComponentName.unflattenFromString(it) } ?: continue
+            if (!AppRestore.isInstalled(activity, provider.packageName)) continue
+            val info = appWidgetManager.installedProviders.firstOrNull { it.provider == provider } ?: continue
+            if (needsConfiguration(info)) continue
+            val appWidgetId = host.allocateAppWidgetId()
+            val bound = try {
+                appWidgetManager.bindAppWidgetIdIfAllowed(
+                    appWidgetId, info.profile, info.provider, sizeOptions(view.entry.width, view.entry.height)
+                )
+            } catch (e: Exception) {
+                false
+            }
+            if (!bound) {
+                host.deleteAppWidgetId(appWidgetId)
+                // Not allowed without asking; the same goes for the others
+                return
+            }
+            place(PendingAdd(appWidgetId, info, view.entry.x, view.entry.y, restoring = view))
+        }
+    }
+
+    fun removePlaceholder(view: WidgetPlaceholderView) {
+        container.removeView(view)
+        placeholders.remove(view)
+        saveAll()
+    }
+
+    /**
+     * Puts a restored widget back where its placeholder is: bound again (asking the user if
+     * Android wants that), configured if the widget needs it, at the saved size. While its
+     * app is not installed, the Play Store page instead.
+     */
+    private fun restoreFromPlaceholder(view: WidgetPlaceholderView) {
+        val provider = view.entry.provider?.let { android.content.ComponentName.unflattenFromString(it) }
+        if (provider == null || !AppRestore.isInstalled(activity, provider.packageName)) {
+            AppRestore.openPlayStore(activity, view.packageName)
+            return
+        }
+        val info = availableProviders().firstOrNull { it.provider == provider }
+            ?: appWidgetManager.installedProviders.firstOrNull { it.provider == provider }
+        if (info == null) {
+            // Installed, but this version of the app has no such widget (yet - some only
+            // offer theirs after first being opened)
+            Log.w(TAG, "No widget $provider in the installed app")
+            AppRestore.launchOrInstall(activity, provider.packageName)
+            return
+        }
+        pending?.let { abandon(it) }
+        val appWidgetId = host.allocateAppWidgetId()
+        val add = PendingAdd(appWidgetId, info, view.entry.x, view.entry.y, restoring = view)
+        pending = add
+        bindOrAsk(add, sizeOptions(view.entry.width, view.entry.height))
     }
 
     // ---- Picking -----------------------------------------------------------------------
@@ -203,7 +327,12 @@ class DesktopWidgetManager(
         val add = PendingAdd(appWidgetId, info, centerX, centerY)
         pending = add
 
-        val options = sizeOptions(info.minWidth, info.minHeight)
+        bindOrAsk(add, sizeOptions(info.minWidth, info.minHeight))
+    }
+
+    private fun bindOrAsk(add: PendingAdd, options: Bundle) {
+        val appWidgetId = add.appWidgetId
+        val info = add.info
         val bound = try {
             appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, info.profile, info.provider, options)
         } catch (e: Exception) {
@@ -273,6 +402,20 @@ class DesktopWidgetManager(
         pending = null
         val info = appWidgetManager.getAppWidgetInfo(add.appWidgetId) ?: add.info
 
+        add.restoring?.let { placeholder ->
+            // Back exactly where it was, as big and as see-through as it was
+            val entry = placeholder.entry
+            container.removeView(placeholder)
+            placeholders.remove(placeholder)
+            addWidgetView(add.appWidgetId, info, entry.x, entry.y, entry.width, entry.height, placeholder.page)
+                .opacity = (entry.opacity ?: 1f).coerceIn(MIN_OPACITY, 1f)
+            saveAll()
+            Log.d(TAG, "Restored widget ${info.provider.flattenToShortString()} into its place")
+            // If the user just allowed this launcher to bind widgets for good, the rest follow
+            if (placeholders.isNotEmpty()) container.post { restorePlaceholdersSilently() }
+            return
+        }
+
         // The app's own minimum is the size it was designed around; never wider than the desktop
         val maxW = (container.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels)
         val maxH = (container.height.takeIf { it > 0 } ?: activity.resources.displayMetrics.heightPixels)
@@ -339,17 +482,24 @@ class DesktopWidgetManager(
 
     // ---- Desktops ----------------------------------------------------------------------
 
-    fun hasWidgetsOn(page: Int): Boolean = widgetViews.any { it.page == page }
+    fun hasWidgetsOn(page: Int): Boolean = widgetViews.any { it.page == page } || placeholders.any { it.page == page }
 
     /** The furthest desktop any widget is on, or -1 with none. */
-    fun lastUsedPage(): Int = widgetViews.maxOfOrNull { it.page } ?: -1
+    fun lastUsedPage(): Int = (widgetViews.map { it.page } + placeholders.map { it.page }).maxOrNull() ?: -1
 
-    fun usedPages(): Set<Int> = widgetViews.map { it.page }.toSet()
+    fun usedPages(): Set<Int> = (widgetViews.map { it.page } + placeholders.map { it.page }).toSet()
 
     /** Empty desktops were closed up: each widget's desktop is now [renumber] of the old one. */
     fun renumberPages(renumber: (Int) -> Int) {
         var changed = false
         widgetViews.forEach {
+            val page = renumber(it.page)
+            if (page != it.page) {
+                it.page = page
+                changed = true
+            }
+        }
+        placeholders.forEach {
             val page = renumber(it.page)
             if (page != it.page) {
                 it.page = page
@@ -429,8 +579,12 @@ class DesktopWidgetManager(
     }
 
     private fun currentWidgets(): List<SavedDesktopWidget> = widgetViews.map {
-        SavedDesktopWidget(it.appWidgetId, it.savedX, it.savedY, it.savedWidth, it.savedHeight, it.page, it.opacity)
-    }
+        SavedDesktopWidget(
+            it.appWidgetId, it.savedX, it.savedY, it.savedWidth, it.savedHeight, it.page, it.opacity,
+            provider = it.providerInfo.provider.flattenToString(),
+            label = appLabel(it.providerInfo),
+        )
+    } + placeholders.map { it.entry.copy(page = it.page) }
 
     private fun save(widgets: List<SavedDesktopWidget>) {
         prefs.edit { putString(KEY_DESKTOP_WIDGETS, gson.toJson(widgets)) }

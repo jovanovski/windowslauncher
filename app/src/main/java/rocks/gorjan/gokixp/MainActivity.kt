@@ -107,11 +107,14 @@ import rocks.gorjan.gokixp.apps.solitare.SolitareGame
 import rocks.gorjan.gokixp.quickglance.QuickGlanceWidget
 import rocks.gorjan.gokixp.widgets.DesktopWidgetManager
 import rocks.gorjan.gokixp.widgets.DesktopWidgetView
+import rocks.gorjan.gokixp.widgets.WidgetPlaceholderView
 import rocks.gorjan.gokixp.widgets.WidgetPickerView
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.ApiException
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import rocks.gorjan.gokixp.theme.*
 import rocks.gorjan.gokixp.winui.WinMenuPopup
 import rocks.gorjan.gokixp.winui.WinMenuTracker
@@ -542,10 +545,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     inputStream.bufferedReader().use { it.readText() }
                 }
 
-                if (jsonString != null) {
-                    PrefsBackup.restore(getSharedPreferences(PREFS_NAME, MODE_PRIVATE), jsonString)
-                    recreate()
-                }
+                if (jsonString != null) restoreFullBackup(jsonString, "Settings restored from file")
             } catch (e: Exception) {
                 Log.e("MainActivity", "Error importing preferences", e)
                 showNotification("Import Failed", "Import failed: ${e.message}")
@@ -1185,6 +1185,22 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         // Get SharedPreferences for onCreate initialization
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+
+        // Settings that Android restored onto this install by itself (cloud restore, or a
+        // transfer from the old phone) arrive before the apps they mention. Note which apps
+        // are still missing before anything reads the arrangement and tidies them away.
+        AppRestore.detectSystemRestore(this)
+
+        // Keep what a restore would need on disk, where Android's own backup also sees it:
+        // custom wallpapers off the picker's URIs, and the icons of the apps in use
+        Thread {
+            try {
+                AppRestore.localizeWallpapers(applicationContext)
+                AppRestore.refreshIconCache(applicationContext)
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Could not prepare restore data", e)
+            }
+        }.start()
 
         // Initialize screensaver manager
         screensaverManager = ScreensaverManager(this, binding.root) {
@@ -2723,6 +2739,16 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                             Log.d("MainActivity", "Added pinned system app: ${systemApp.name}")
                         } else {
                             Log.w("MainActivity", "System app not found: $packageName")
+                        }
+                    } else if (!AppRestore.isInstalled(this, packageName)) {
+                        // Pinned on the phone this was restored from, not installed here
+                        // (yet): keep the pin, and let a tap fetch it from the Play Store
+                        if (AppRestore.isPending(this, packageName)) {
+                            items.add(CommandListItem.RecentApp(AppInfo(
+                                name = getCustomOrOriginalName(packageName, AppRestore.cachedLabel(this, packageName) ?: packageName),
+                                packageName = packageName,
+                                icon = getAppIcon(packageName) ?: AppRestore.placeholderIcon(this, packageName)
+                            )))
                         }
                     } else {
                         // Regular app - get from package manager
@@ -4862,7 +4888,32 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         desktopWidgetManager.onWidgetLongPress = { view, screenX, screenY ->
             showDesktopWidgetContextMenu(view, screenX, screenY)
         }
+        desktopWidgetManager.onPlaceholderLongPress = { view, screenX, screenY ->
+            showWidgetPlaceholderContextMenu(view, screenX, screenY)
+        }
         desktopWidgetManager.restoreWidgets()
+    }
+
+    /** A restored widget that is not back yet: put it back, or give up on it. */
+    private fun showWidgetPlaceholderContextMenu(view: WidgetPlaceholderView, screenX: Float, screenY: Float) {
+        if (!::contextMenu.isInitialized) return
+        selectedIcon?.setSelected(false)
+        selectedIcon = null
+        val installed = view.packageName.isNotEmpty() && AppRestore.isInstalled(this, view.packageName)
+        val menuItems = listOf(
+            ContextMenuItem(if (installed) "Restore Widget" else "Install App", action = {
+                hideContextMenu()
+                view.onTap?.invoke(view)
+            }),
+            ContextMenuItem("Remove", action = {
+                hideContextMenu()
+                playRecycleSound()
+                desktopWidgetManager.removePlaceholder(view)
+            })
+        )
+        contextMenu.showMenu(menuItems, screenX, screenY)
+        isContextMenuVisible = true
+        if (isStartMenuVisible) hideStartMenu()
     }
 
     private fun showDesktopWidgetContextMenu(view: DesktopWidgetView, screenX: Float, screenY: Float) {
@@ -5340,10 +5391,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                             } else if (isSystemApp(desktopIcon.packageName)) {
                                 launchSystemApp(desktopIcon.packageName)
                             } else {
-                                val launchIntent = packageManager.getLaunchIntentForPackage(desktopIcon.packageName)
-                                launchIntent?.let { intent ->
-                                    startActivity(intent)
-                                }
+                                AppRestore.launchOrInstall(this, desktopIcon.packageName)
                             }
                         } catch (e: Exception) {
                             Log.e("MainActivity", "Error launching app: ${desktopIcon.packageName}", e)
@@ -5634,10 +5682,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                             if (isSystemApp(icon.packageName)) {
                                 launchSystemApp(icon.packageName)
                             } else {
-                                val launchIntent = packageManager.getLaunchIntentForPackage(icon.packageName)
-                                launchIntent?.let { intent ->
-                                    startActivity(intent)
-                                }
+                                AppRestore.launchOrInstall(this, icon.packageName)
                             }
 
                         } catch (e: Exception) {
@@ -5843,10 +5888,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                             if (isSystemApp(icon.packageName)) {
                                 launchSystemApp(icon.packageName)
                             } else {
-                                val launchIntent = packageManager.getLaunchIntentForPackage(icon.packageName)
-                                launchIntent?.let { intent ->
-                                    startActivity(intent)
-                                }
+                                AppRestore.launchOrInstall(this, icon.packageName)
                             }
                             // Close the folder window after launching the app
                             parentDialog.closeWindow()
@@ -6447,10 +6489,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                             if (isSystemApp(icon.packageName)) {
                                 launchSystemApp(icon.packageName)
                             } else {
-                                val launchIntent = packageManager.getLaunchIntentForPackage(icon.packageName)
-                                launchIntent?.let { intent ->
-                                    startActivity(intent)
-                                }
+                                AppRestore.launchOrInstall(this, icon.packageName)
                             }
                             // Close the folder window after launching the app
                             windowsDialog.closeWindow()
@@ -7007,6 +7046,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         return loadAppIcon(packageName)?.let {
             val cacheKey = "app_${packageName}"
             createSquareDrawable(it, cacheKey)
+        } ?: run {
+            // Restored from a backup and not installed yet: the picture saved with it
+            if (!isSystemApp(packageName) && AppRestore.isPending(this, packageName)) {
+                AppRestore.placeholderIcon(this, packageName)
+            } else null
         }
     }
     
@@ -8844,16 +8888,40 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    private fun exportToLocalFile(prefs: android.content.SharedPreferences) {
-        try {
-            // Store the JSON temporarily for the launcher callback
-            pendingExportJson = PrefsBackup.toJson(prefs)
+    private fun exportToLocalFile(@Suppress("UNUSED_PARAMETER") prefs: android.content.SharedPreferences) {
+        lifecycleScope.launch {
+            try {
+                // Every settings file, plus the icons, wallpapers and skins they point at
+                val snapshot = withContext(Dispatchers.IO) { FullBackup.create(applicationContext) }
+                // Store the JSON temporarily for the launcher callback
+                pendingExportJson = snapshot.json
 
-            // Launch file picker with suggested filename
-            exportPrefsLauncher.launch("windows_launcher_settings_export.json")
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Error exporting preferences", e)
-            showNotification("Export Failed", "Export failed: ${e.message}")
+                // Launch file picker with suggested filename
+                exportPrefsLauncher.launch("windows_launcher_settings_export.json")
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Error exporting preferences", e)
+                showNotification("Export Failed", "Export failed: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Puts a backup back - a file or the Drive copy - and rebuilds the launcher around it.
+     * Apps it mentions that are not installed stay as placeholders until they are.
+     */
+    private fun restoreFullBackup(json: String, doneMessage: String) {
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { FullBackup.restore(applicationContext, json) }
+                // What was restored is not what was last uploaded: let the next sync go up
+                FullBackup.forgetUpload(applicationContext)
+                Log.d("MainActivity", doneMessage)
+                showNotification("Restore", doneMessage)
+                recreate()
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Error restoring backup", e)
+                showNotification("Import Failed", "Failed to restore backup: ${e.message}")
+            }
         }
     }
 
@@ -8886,13 +8954,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Export to Google Drive
         try {
             Log.d("MainActivity", "Starting export to Google Drive")
-            val jsonString = PrefsBackup.toJson(prefs)
-
-            Log.d("MainActivity", "JSON prepared, size=${jsonString.length} bytes")
 
             lifecycleScope.launch {
                 try {
-                    val result = googleDriveHelper.exportToGoogleDrive(jsonString)
+                    val snapshot = withContext(Dispatchers.IO) { FullBackup.create(applicationContext) }
+                    Log.d("MainActivity", "Backup prepared, size=${snapshot.json.length} bytes")
+                    // The hourly sync uploads only when something changed
+                    val result = if (FullBackup.isNewSinceUpload(applicationContext, snapshot)) {
+                        googleDriveHelper.exportToGoogleDrive(snapshot.json)
+                            .onSuccess { FullBackup.markUploaded(applicationContext, snapshot) }
+                    } else {
+                        Log.d("MainActivity", "Nothing changed since the last upload")
+                        Result.success("Up to date")
+                    }
                     result.onSuccess {
                         // Record last sync time
                         val currentTime = System.currentTimeMillis()
@@ -8942,16 +9016,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 Log.d("MainActivity", "Calling importFromGoogleDrive on helper")
                 val result = googleDriveHelper.importFromGoogleDrive()
                 result.onSuccess { jsonString ->
-                    try {
-                        Log.d("MainActivity", "Import successful, parsing JSON (${jsonString.length} bytes)")
-                        PrefsBackup.restore(getSharedPreferences(PREFS_NAME, MODE_PRIVATE), jsonString)
-                        Log.d("MainActivity", "Preferences imported successfully")
-                        showNotification("Restore", "Settings imported successfully from Google Drive")
-                        recreate()
-                    } catch (e: Exception) {
-                        Log.e("MainActivity", "Error parsing imported data", e)
-                        showNotification("Import Failed", "Failed to parse backup data: ${e.message}")
-                    }
+                    Log.d("MainActivity", "Import successful (${jsonString.length} bytes)")
+                    restoreFullBackup(jsonString, "Settings imported successfully from Google Drive")
                 }.onFailure { error ->
                     Log.e("MainActivity", "Google Drive import failed", error)
                     showNotification("Import Failed", "Failed to download from Google Drive: ${error.message}")
@@ -11964,9 +12030,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                                             ?: AppCompatResources.getDrawable(this, themeManager.getIEIcon())!! // Fallback to IE icon
                                     }
                                 } else {
-                                    val appInfo = packageManager.getApplicationInfo(packageName, 0)
-                                    // Use custom icon if available, otherwise fallback to default app icon
-                                    getAppIcon(packageName) ?: appInfo.loadIcon(packageManager)
+                                    // Custom icon, the app's own, or - for an app restored
+                                    // from a backup and not installed yet - its saved picture
+                                    getAppIcon(packageName)
+                                        ?: packageManager.getApplicationInfo(packageName, 0).loadIcon(packageManager)
                                 }
                             }
                         }
@@ -13193,6 +13260,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 when (child) {
                     is DesktopIconView -> child.pageShift = 0f
                     is DesktopWidgetView -> child.pageShift = 0f
+                    is WidgetPlaceholderView -> child.pageShift = 0f
                 }
             }
         })
@@ -13219,6 +13287,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun desktopPageOf(view: View): Int? = when (view) {
         is DesktopIconView -> view.getDesktopIcon()?.page ?: 0
         is DesktopWidgetView -> view.page
+        is WidgetPlaceholderView -> view.page
         else -> null
     }
 
@@ -13228,6 +13297,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         when (view) {
             is DesktopIconView -> view.pageShift = shift
             is DesktopWidgetView -> view.pageShift = shift
+            is WidgetPlaceholderView -> view.pageShift = shift
         }
     }
 
@@ -13996,6 +14066,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         // Check for new apps when resuming and start periodic checking
         checkForNewApps()
+        // Apps a restore was waiting on that were installed while we were away
+        AppRestore.reconcilePending(this).takeIf { it.isNotEmpty() }?.let { onRestoredAppsArrived(it) }
         // And for what the check above cannot see: an uninstall and an install between two
         // resumes leave the app count exactly as it was.
         tidyDesktopIcons()
@@ -15214,6 +15286,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // never installed or uninstalled, so a package broadcast is never about them.
         if (isSystemApp(packageName)) return false
 
+        // Restored from a backup and not installed yet - not an uninstall. The app list a
+        // restore brings with it lists every one of these as "removed".
+        if (AppRestore.isPending(this, packageName)) return false
+
         // Only apps: a folder, a web shortcut or the Recycle Bin may happen to carry this
         // package name without being the app that has just gone.
         val doomed = desktopIcons
@@ -15277,8 +15353,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * desktop, on a list that is dozens of entries at most.
      */
     private fun pruneUninstalledIcons(): Int {
+        // Apps a restore is still waiting on are missing on purpose: they stay as placeholders
+        val pending = AppRestore.pendingPackages(this)
         val packages = desktopIcons
-            .filter { it.type == IconType.APP && !isSystemApp(it.packageName) }
+            .filter { it.type == IconType.APP && !isSystemApp(it.packageName) && it.packageName !in pending }
             .map { it.packageName }
             .toSet()
         if (packages.isEmpty()) return 0
@@ -15336,6 +15414,16 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         runOnUiThread {
             // First refresh the app list
             loadInstalledApps()
+
+            // An app a restore was waiting on: its icons, pins and widgets are already in
+            // place as placeholders, so they turn back into the real thing instead of the
+            // desktop getting a second shortcut
+            if (AppRestore.isPending(this, packageName) ||
+                desktopIcons.any { it.type == IconType.APP && it.packageName == packageName }
+            ) {
+                onRestoredAppsArrived(AppRestore.reconcilePending(this) + packageName)
+                return@runOnUiThread
+            }
             
             // Then create a desktop icon for the new app (only if it's launchable)
             try {
@@ -15365,6 +15453,21 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
     
+    /**
+     * Apps that were placeholders after a restore have been installed: redraw everything
+     * that showed them - desktop and folders, Start menu pins, taskbar pins - and let any
+     * widget waiting on them offer to come back.
+     */
+    private fun onRestoredAppsArrived(packages: Set<String>) {
+        if (packages.isEmpty()) return
+        Log.d("MainActivity", "Restored apps arrived: $packages")
+        packages.forEach { pkg -> iconBitmapCache.remove("app_$pkg") }
+        loadDesktopIcons()
+        refreshCommandsList()
+        win7TaskbarPins?.refresh()
+        if (::desktopWidgetManager.isInitialized) desktopWidgetManager.refreshPlaceholders()
+    }
+
     override fun onAppRemoved(packageName: String) {
         Log.d("MainActivity", "App removed notification: $packageName")
         runOnUiThread {
@@ -15805,7 +15908,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             if (isSystemApp(program)) {
                 launchSystemApp(program)
             } else {
-                packageManager.getLaunchIntentForPackage(program)?.let { startActivity(it) }
+                AppRestore.launchOrInstall(this, program)
             }
         } catch (e: Exception) {
             Log.e("MainActivity", "Could not launch pinned program $program", e)

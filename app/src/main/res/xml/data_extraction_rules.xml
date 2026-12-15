@@ -4,9 +4,13 @@
         <!-- See backup_rules.xml: the Briefcase's token and mirror stay on this phone. -->
         <exclude domain="sharedpref" path="briefcase.xml" />
         <exclude domain="file" path="briefcase/" />
+        <!-- What was last uploaded to Drive: true of this install only. -->
+        <exclude domain="sharedpref" path="backup_state.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="briefcase.xml" />
         <exclude domain="file" path="briefcase/" />
+        <!-- What was last uploaded to Drive: true of this install only. -->
+        <exclude domain="sharedpref" path="backup_state.xml" />
     </device-transfer>
 </data-extraction-rules>

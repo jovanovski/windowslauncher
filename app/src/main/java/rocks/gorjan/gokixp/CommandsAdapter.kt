@@ -225,11 +225,8 @@ class CommandsAdapter(
                 mainActivity?.launchSystemApp(appInfo.packageName)
             } else {
                 // Launch regular Android app
-                val packageManager = context.packageManager
-                val launchIntent = packageManager.getLaunchIntentForPackage(appInfo.packageName)
-                if (launchIntent != null) {
-                    context.startActivity(launchIntent)
-                }
+                // A pin restored from a backup whose app isn't installed yet opens its store page
+                AppRestore.launchOrInstall(context, appInfo.packageName)
             }
         } catch (e: Exception) {
             // Handle launch error

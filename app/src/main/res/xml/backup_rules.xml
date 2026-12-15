@@ -8,4 +8,6 @@
     -->
     <exclude domain="sharedpref" path="briefcase.xml" />
     <exclude domain="file" path="briefcase/" />
+    <!-- What was last uploaded to Drive: true of this install only. -->
+    <exclude domain="sharedpref" path="backup_state.xml" />
 </full-backup-content>

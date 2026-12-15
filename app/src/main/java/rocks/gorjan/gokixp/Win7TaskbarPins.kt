@@ -75,6 +75,9 @@ class Win7TaskbarPins(private val activity: MainActivity) {
         windowIdentifier?.let { pinButtons[it] }?.visibility = View.VISIBLE
     }
 
+    /** Redraws the pins, e.g. once an app restored as a placeholder has been installed. */
+    fun refresh() = rebuild()
+
     private fun save(list: List<String>) {
         prefs.edit { putString(KEY, list.joinToString(",")) }
         rebuild()
