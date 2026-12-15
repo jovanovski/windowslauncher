@@ -299,6 +299,12 @@ object AppRestore {
      * not on this phone is pending, and this install is stamped as the one that owns them.
      */
     fun afterRestore(context: Context) {
+        // Permissions belong to the phone they were granted on: the new one has to be asked
+        // again, which these flags would otherwise rule out
+        prefs(context).edit(commit = true) {
+            remove(MainActivity.KEY_NOTIFICATION_PERMISSION_REQUESTED)
+            remove(MainActivity.KEY_LOCATION_PERMISSION_REQUESTED)
+        }
         val missing = referencedPackages(context).filterNot { isInstalled(context, it) }.toSet()
         savePending(context, missing)
         stampInstall(context)

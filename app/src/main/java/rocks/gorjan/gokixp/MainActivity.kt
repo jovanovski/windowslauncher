@@ -778,7 +778,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_WIDGET_Y = "widget_y"
         private const val KEY_SHOW_CALENDAR_EVENTS = "show_calendar_events"
         private const val KEY_IE_HOMEPAGE = "ie_homepage"
-        private const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+        const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
+        /** That location (for the taskbar's weather and air quality) was asked for once. */
+        const val KEY_LOCATION_PERMISSION_REQUESTED = "location_permission_requested"
         private const val KEY_START_BANNER_98 = "start_banner_98"
         private const val KEY_GESTURE_BAR_VISIBLE = "gesture_bar_visible"
         private const val KEY_CHRISTMAS_LIGHTS_VISIBLE = "christmas_lights_visible"
@@ -815,6 +817,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private val SCREENSAVER_TIMEOUT_RANGE = 10..999
         private const val LOCATION_PERMISSION_REQUEST_CODE = 1001
         private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1002
+        private const val STARTUP_PERMISSIONS_REQUEST_CODE = 1004
 
         // System app package name prefix
         private const val SYSTEM_APP_PREFIX = "system."
@@ -1337,7 +1340,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         setupNavigationBarInsets()
 
         // Request notification permission on first launch (Android 13+)
-        requestNotificationPermissionIfNeeded()
+        requestStartupPermissionsIfNeeded()
         
         // Set up app install/uninstall listener
         AppInstallReceiver.setListener(this)
@@ -5070,36 +5073,49 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
     
-    private fun requestNotificationPermissionIfNeeded() {
-        // Only request on Android 13+ (API 33+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            val alreadyRequested = prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, false)
+    /**
+     * Asks, once per install, for what the shell needs from the start: location for the
+     * taskbar's weather and air quality, and (Android 13+) notifications. In one request,
+     * since Android drops a second one made while the first is still on screen.
+     *
+     * "Once" is per install: a restore takes the flags back off (see AppRestore), because a
+     * permission belongs to the phone it was granted on and a new phone has to be asked.
+     */
+    private fun requestStartupPermissionsIfNeeded() {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val toAsk = mutableListOf<String>()
 
-            if (!alreadyRequested) {
-                Log.d("MainActivity", "First launch - requesting notification permission")
-
-                if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS)
-                    != PackageManager.PERMISSION_GRANTED) {
-
-                    // Mark as requested so we don't ask again
-                    prefs.edit { putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, true) }
-
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                        NOTIFICATION_PERMISSION_REQUEST_CODE
-                    )
-                } else {
-                    Log.d("MainActivity", "Notification permission already granted")
-                    prefs.edit { putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, true) }
-                }
-            } else {
-                Log.d("MainActivity", "Notification permission already requested previously")
-            }
-        } else {
-            Log.d("MainActivity", "Android version < 13, notification permission not required")
+        if (!hasLocationPermission() && !prefs.getBoolean(KEY_LOCATION_PERMISSION_REQUESTED, false)) {
+            toAsk += android.Manifest.permission.ACCESS_FINE_LOCATION
+            toAsk += android.Manifest.permission.ACCESS_COARSE_LOCATION
         }
+        prefs.edit { putBoolean(KEY_LOCATION_PERMISSION_REQUESTED, true) }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, false) &&
+                ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                toAsk += android.Manifest.permission.POST_NOTIFICATIONS
+            }
+            prefs.edit { putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, true) }
+        }
+
+        if (toAsk.isEmpty()) return
+        Log.d("MainActivity", "Asking for startup permissions: $toAsk")
+        ActivityCompat.requestPermissions(this, toAsk.toTypedArray(), STARTUP_PERMISSIONS_REQUEST_CODE)
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Asks for location from a tap on the weather or air quality while it is missing. */
+    private fun requestLocationPermission() {
+        requestPermissions(
+            arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION),
+            LOCATION_PERMISSION_REQUEST_CODE
+        )
     }
 
     private fun hasStoragePermission(): Boolean {
@@ -14406,10 +14422,23 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val cachedAqi = getCachedAqi()
         if (cachedAqi != null && isAqiDataFresh(90)) {
             updateAqiDisplay(cachedAqi)
+        } else {
+            // Nothing recent to show (a new phone, or no location yet): say so, as the
+            // weather does, rather than leave an empty box. A fetch fills it in.
+            findViewById<TextView>(R.id.aqi_text)?.apply {
+                text = "?"
+                background = null
+                setTextColor(if (themeManager.isClassicTheme()) Color.BLACK else Color.WHITE)
+            }
+            if (hasLocationPermission()) refreshAqiData()
         }
     }
 
     private fun handleAqiTap() {
+        if (!hasLocationPermission()) {
+            requestLocationPermission()
+            return
+        }
         val aqiAppPackage = "com.gorjan.airquality"
         try {
             val intent = packageManager.getLaunchIntentForPackage(aqiAppPackage)
@@ -14511,6 +14540,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
     
     private fun handleWeatherTempTap() {
+        // A "?" because there is no location yet: the tap is how to give it
+        if (!hasLocationPermission()) {
+            requestLocationPermission()
+            return
+        }
         Log.d("MainActivity", "🌤️ Weather temp tapped - checking for a default weather app")
         if (launchDefaultApp(DefaultAppRole.WEATHER)) return
         // None chosen, or the one that was is gone: Google's, if this phone has it. Asked
@@ -15072,7 +15106,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         
         when (requestCode) {
-            LOCATION_PERMISSION_REQUEST_CODE -> if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            // Fine or only approximate, either is enough for the weather
+            STARTUP_PERMISSIONS_REQUEST_CODE -> if (hasLocationPermission()) fetchLocationAndWeather()
+
+            LOCATION_PERMISSION_REQUEST_CODE -> if (hasLocationPermission()) {
                 // Permission granted, fetch weather
                 fetchLocationAndWeather()
             } else {
