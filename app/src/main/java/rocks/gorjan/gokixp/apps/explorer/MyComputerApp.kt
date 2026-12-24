@@ -573,12 +573,6 @@ class MyComputerApp(
         currentSelectedView = null
     }
 
-    // The open-with rules live in FileOpener, so a file opens the same way here as it does
-    // in My Briefcase.
-    private fun isAudioFile(file: File): Boolean = FileOpener.isAudio(file)
-
-    private fun isVideoFile(file: File): Boolean = FileOpener.isVideo(file)
-
     private fun isImageFile(file: File): Boolean = FileOpener.isImage(file)
 
     /**
@@ -594,11 +588,6 @@ class MyComputerApp(
         val mainActivity = context as? MainActivity
         mainActivity?.openPaint(file.absolutePath)
     }
-
-    /**
-     * Open a file with the default system app
-     */
-    private fun openFileInExternalApp(file: File) = FileOpener.openExternally(context, file)
 
     /**
      * Play drive sound effect with busy cursor and optionally show dialog
@@ -649,8 +638,6 @@ class MyComputerApp(
      */
     private fun showFileContextMenu(item: FileSystemItem, x: Float, y: Float) {
         val file = item.file
-        val isAudio = !item.isDirectory && isAudioFile(file)
-        val isVideo = !item.isDirectory && isVideoFile(file)
         val isImage = !item.isDirectory && isImageFile(file)
 
         val menuItems = mutableListOf<rocks.gorjan.gokixp.ContextMenuItem>()
@@ -685,42 +672,19 @@ class MyComputerApp(
             )
         }
 
-        // Add "Open in External App" for audio, video, and image files
-        if (isAudio || isVideo || isImage) {
-            menuItems.add(
-                rocks.gorjan.gokixp.ContextMenuItem(
-                    title = "Open in External App",
-                    isEnabled = true,
-                    action = {
-                        currentAdapter?.clearSelection()
-                        openFileInExternalApp(file)
-                    }
-                )
-            )
-        }
-
-        // "Send To" is where a file goes somewhere rather than opens - and the Briefcase is
-        // the one place on this phone that means another computer.
+        // Every file can be handed to an app of the person's choosing
         if (!item.isDirectory) {
             menuItems.add(
                 rocks.gorjan.gokixp.ContextMenuItem(
-                    title = "Send To My Briefcase",
+                    title = "Open With...",
                     isEnabled = true,
                     action = {
                         currentAdapter?.clearSelection()
-                        rocks.gorjan.gokixp.apps.briefcase.Briefcase.get(context).addFile(file) { result ->
-                            result.onSuccess { saved ->
-                                onShowDialog(
-                                    rocks.gorjan.gokixp.apps.dialogbox.DialogType.INFORMATION,
-                                    "'$saved' is in My Briefcase."
-                                )
-                            }
-                            result.onFailure { error ->
-                                onShowDialog(
-                                    rocks.gorjan.gokixp.apps.dialogbox.DialogType.ERROR,
-                                    error.message ?: "That file could not be put in the Briefcase."
-                                )
-                            }
+                        if (!FileOpener.openWith(context, file)) {
+                            onShowDialog(
+                                rocks.gorjan.gokixp.apps.dialogbox.DialogType.ERROR,
+                                "Could not open '${file.name}' with another app."
+                            )
                         }
                     }
                 )
