@@ -22,8 +22,7 @@ import java.security.MessageDigest
  * A file holding only a [PrefsBackup] snapshot of the main preferences - what every backup
  * before this one was - still restores.
  *
- * What stays out: My Briefcase (see backup_rules.xml), anything that only describes this
- * install, and other libraries' bookkeeping.
+ * What stays out: anything that only describes this install, and other libraries' bookkeeping.
  */
 object FullBackup {
 
@@ -31,11 +30,11 @@ object FullBackup {
     private const val FORMAT = 2
 
     /** Preference files that are not ours to carry, or not safe to. */
-    private val EXCLUDED_PREFS = setOf("briefcase", BACKUP_STATE_PREFS)
+    private val EXCLUDED_PREFS = setOf(BACKUP_STATE_PREFS)
     private val EXCLUDED_PREF_PREFIXES = listOf("com.google", "WebView", "androidx", "com.android")
 
     /** Top-level names under filesDir that are not part of the user's setup. */
-    private val EXCLUDED_FILES = setOf("briefcase", "pdfbox", "generatefid.lock", "PersistedInstallation")
+    private val EXCLUDED_FILES = setOf("pdfbox", "generatefid.lock", "PersistedInstallation")
 
     /** Bigger than this and a file is left out rather than held in memory as base64. */
     private const val MAX_FILE_BYTES = 20L * 1024 * 1024

@@ -206,7 +206,7 @@ object AppRestore {
         }
 
         // The desktop's own items, from rows old enough to carry no type
-        val shellItems = setOf("recycle.bin", "my.computer", "my.briefcase")
+        val shellItems = setOf("recycle.bin", "my.computer")
         return packages.filterNot { MainActivity.isSystemApp(it) || it.isBlank() || it in shellItems }.toSet()
     }
 

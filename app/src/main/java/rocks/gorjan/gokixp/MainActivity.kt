@@ -190,12 +190,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private var desktopPageCompactionPosted = false
     private lateinit var recycleBin: RecycleBinView
     private var myComputer: rocks.gorjan.gokixp.apps.explorer.MyComputerView? = null
-    private var briefcaseIcon: rocks.gorjan.gokixp.apps.briefcase.BriefcaseView? = null
-
-    /** The folder shared with a winos computer. One for the whole app; see Briefcase. */
-    val briefcase: rocks.gorjan.gokixp.apps.briefcase.Briefcase by lazy {
-        rocks.gorjan.gokixp.apps.briefcase.Briefcase.get(this)
-    }
     private lateinit var agentView: AgentView
     private lateinit var speechBubbleView: SpeechBubbleView
     private lateinit var quickGlanceWidget: QuickGlanceWidget
@@ -331,13 +325,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 }
             }
             pickedHandler?.invoke(uri)
-        }
-
-    // My Briefcase's "Add a File..." - OpenDocument rather than GetContent so the bytes can
-    // be read straight through, whatever app is holding them.
-    private val briefcaseFilePickerLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-            if (uri != null) putUriInBriefcase(uri)
         }
 
     // Winamp's "Load skin...". A .wsz has no MIME type of its own, so the picker shows everything.
@@ -741,7 +728,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_AGENT_ABOVE_WIDGETS = "agent_above_widgets"
         private const val KEY_RECYCLE_BIN_VISIBLE = "recycle_bin_visible"
         private const val KEY_MY_COMPUTER_VISIBLE = "my_computer_visible"
-        private const val KEY_BRIEFCASE_VISIBLE = "briefcase_visible"
         private const val KEY_SHORTCUT_ARROW_VISIBLE = "shortcut_arrow_visible"
         private const val KEY_WALLPAPER_XP_PATH = "wallpaper_xp_path"
         private const val KEY_WALLPAPER_XP_URI = "wallpaper_xp_uri"
@@ -1349,15 +1335,13 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         handlePendingPackageAction()
 
         // Handle a URL shared into the launcher on cold start
-        // A shared file goes into the Briefcase; shared text is a web shortcut.
-        if (!handleSharedFileIntent(intent)) handleSharedUrlIntent(intent)
+        handleSharedUrlIntent(intent)
         // A Winamp skin opened from a file manager or a browser's downloads
         handleWinampSkinIntent(intent)
 
 
-        // Tell the person when something turns up from the computer while they are looking
-        // at something else. The folder itself says so when it is open.
-        briefcase.onFilesArrived = { names -> announceBriefcaseArrivals(names) }
+        // Runs once in effect: nothing is left to clear after the first time
+        kotlin.concurrent.thread { BriefcaseLeftovers.clear(applicationContext) }
 
         // Initialize app detection
         initializeAppDetection()
@@ -2640,10 +2624,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             return AppCompatResources.getDrawable(this, R.drawable.recycle)
         }
 
-        if (packageName == "my.briefcase") {
-            return AppCompatResources.getDrawable(this, themeManager.getBriefcaseIcon())
-        }
-
         if(packageName.startsWith("folder_")){
             // Return appropriate folder icon based on theme
             return AppCompatResources.getDrawable(this, themeManager.getFolderIconRes(themeManager.getSelectedTheme()))
@@ -2834,11 +2814,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun isMyComputerVisible(): Boolean {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         return prefs.getBoolean(KEY_MY_COMPUTER_VISIBLE, true) // Default to visible
-    }
-
-    private fun isBriefcaseVisible(): Boolean {
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        return prefs.getBoolean(KEY_BRIEFCASE_VISIBLE, true) // Default to visible
     }
 
     private fun isQuickGlanceVisible(): Boolean {
@@ -3693,52 +3668,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val parent = myComputer.parent as? RelativeLayout
         parent?.removeView(myComputer)
         Log.d("MainActivity", "My Computer hidden and removed from desktop")
-    }
-
-    private fun toggleBriefcase() {
-        val newVisibility = !isBriefcaseVisible()
-
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        prefs.edit { putBoolean(KEY_BRIEFCASE_VISIBLE, newVisibility) }
-
-        if (newVisibility) showBriefcaseIcon() else hideBriefcaseIcon()
-
-        Log.d("MainActivity", "My Briefcase visibility changed to: ${if (newVisibility) "VISIBLE" else "GONE"}")
-    }
-
-    private fun showBriefcaseIcon() {
-        val briefcaseIcon = this.briefcaseIcon ?: return
-        if (briefcaseIcon.parent == null) {
-            val position = findFirstAvailableGridPosition()
-            val layoutParams = RelativeLayout.LayoutParams(
-                RelativeLayout.LayoutParams.WRAP_CONTENT,
-                RelativeLayout.LayoutParams.WRAP_CONTENT
-            )
-            layoutParams.leftMargin = position.first
-            layoutParams.topMargin = position.second
-
-            desktopContainer.addView(briefcaseIcon, layoutParams)
-            briefcaseIcon.visibility = View.VISIBLE
-            briefcaseIcon.x = position.first.toFloat()
-            briefcaseIcon.y = position.second.toFloat()
-
-            val desktopIcon = briefcaseIcon.getDesktopIcon()
-            if (desktopIcon != null) {
-                desktopIcon.x = position.first.toFloat()
-                desktopIcon.y = position.second.toFloat()
-                saveDesktopIconPosition(desktopIcon)
-            }
-        } else {
-            briefcaseIcon.visibility = View.VISIBLE
-        }
-    }
-
-    private fun hideBriefcaseIcon() {
-        val briefcaseIcon = this.briefcaseIcon ?: return
-        briefcaseIcon.visibility = View.GONE
-        val parent = briefcaseIcon.parent as? RelativeLayout
-        parent?.removeView(briefcaseIcon)
-        Log.d("MainActivity", "My Briefcase hidden and removed from desktop")
     }
 
     private fun findFirstAvailableGridPosition(): Pair<Int, Int> {
@@ -5592,42 +5521,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    fun showBriefcaseContextMenu(briefcaseView: rocks.gorjan.gokixp.apps.briefcase.BriefcaseView, x: Float, y: Float) {
-        Helpers.performHapticFeedback(this)
-
-        selectedIcon?.setSelected(false)
-        if (iconInMoveMode != null) {
-            exitIconMoveMode()
-        }
-
-        selectedIcon = briefcaseView
-        briefcaseView.setSelected(true)
-
-        if (::contextMenu.isInitialized) {
-            val menuItems = ContextMenuItems.getBriefcaseMenuItems(
-                onOpen = {
-                    openBriefcase(briefcaseView)
-                },
-                onUpdateAll = {
-                    // The same round the folder's own Update All runs, from the desktop.
-                    setCursorBusy()
-                    briefcase.sync(force = true) { setCursorNormal() }
-                },
-                onMove = {
-                    startIconMoveMode(briefcaseView)
-                },
-                onHideBriefcase = {
-                    toggleBriefcase()
-                }
-            )
-
-            contextMenu.showMenu(menuItems, x, y)
-            isContextMenuVisible = true
-        } else {
-            Log.d("MainActivity", "Context menu not initialized")
-        }
-    }
-
     private fun showFolderIconContextMenu(iconView: DesktopIconView, icon: DesktopIcon, parentDialog: WindowsDialog, touchX: Float, touchY: Float) {
         Log.d("MainActivity", "showFolderIconContextMenu called for ${icon.name}")
         Helpers.performHapticFeedback(this)
@@ -7431,7 +7324,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val showQuickGlanceCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.show_quick_glance_checkbox)
         val alignRightCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.quick_glance_align_right_checkbox)
         val showRecycleBinCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.show_recycle_bin_checkbox)
-        val showBriefcaseCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.show_briefcase_checkbox)
         val showMyComputerCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.show_my_computer_checkbox)
         val showShortcutArrowOnIcons = contentView.findViewById<android.widget.CheckBox>(R.id.show_shortcut_arrow)
         val tapToHideIconsCheckbox = contentView.findViewById<android.widget.CheckBox>(R.id.tap_to_hide_icons_checkbox)
@@ -7665,14 +7557,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         alignRightCheckbox.setOnCheckedChangeListener { _, isChecked ->
             if (::quickGlanceWidget.isInitialized && isChecked != quickGlanceWidget.isAlignRightEnabled()) {
                 quickGlanceWidget.setAlignRight(isChecked)
-            }
-        }
-
-        // Set up Show My Briefcase checkbox
-        showBriefcaseCheckbox.isChecked = isBriefcaseVisible()
-        showBriefcaseCheckbox.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked != isBriefcaseVisible()) {
-                toggleBriefcase()
             }
         }
 
@@ -11686,7 +11570,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val iconType = iconTypeOverride ?: when (appInfo.packageName) {
             "recycle.bin" -> IconType.RECYCLE_BIN
             "my.computer" -> IconType.MY_COMPUTER
-            "my.briefcase" -> IconType.BRIEFCASE
             else -> IconType.APP
         }
 
@@ -11725,14 +11608,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             }
             "my.computer" -> {
                 rocks.gorjan.gokixp.apps.explorer.MyComputerView(this).apply {
-                    setDesktopIcon(desktopIcon)
-                    val isClassic = themeManager.isClassicTheme()
-                    setThemeFont(isClassic)
-                    setThemeIcon(isClassic)
-                }
-            }
-            "my.briefcase" -> {
-                rocks.gorjan.gokixp.apps.briefcase.BriefcaseView(this).apply {
                     setDesktopIcon(desktopIcon)
                     val isClassic = themeManager.isClassicTheme()
                     setThemeFont(isClassic)
@@ -11956,6 +11831,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
             serializedIcons.forEach { iconData ->
                 val packageName = iconData["packageName"] as String
+                // A program the launcher no longer has; older desktops and backups still list it
+                if (packageName == "my.briefcase") return@forEach
                 val name = iconData["name"] as String
                 val x = (iconData["x"] as Double).toFloat()
                 val y = (iconData["y"] as Double).toFloat()
@@ -11980,7 +11857,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                         when (packageName) {
                             "recycle.bin" -> IconType.RECYCLE_BIN
                             "my.computer" -> IconType.MY_COMPUTER
-                            "my.briefcase" -> IconType.BRIEFCASE
                             else -> IconType.APP
                         }
                     }
@@ -11988,12 +11864,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                     when (packageName) {
                         "recycle.bin" -> IconType.RECYCLE_BIN
                         "my.computer" -> IconType.MY_COMPUTER
-                        "my.briefcase" -> IconType.BRIEFCASE
                         else -> IconType.APP
                     }
                 }
 
-                // Recycle Bin, My Computer and My Briefcase belong on the desktop: inside a
+                // Recycle Bin and My Computer belong on the desktop: inside a
                 // folder their own click and menu do nothing and Settings can neither hide
                 // nor show them. One filed away by an older build comes back to the desktop
                 // in the first free slot, since its old one may have been taken since.
@@ -12022,10 +11897,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                             IconType.MY_COMPUTER -> {
                                 // Special case for My Computer - use theme-appropriate icon
                                 AppCompatResources.getDrawable(this, themeManager.getMyComputerIcon())!!
-                            }
-                            IconType.BRIEFCASE -> {
-                                getAppIcon(packageName)
-                                    ?: AppCompatResources.getDrawable(this, themeManager.getBriefcaseIcon())!!
                             }
                             IconType.FOLDER -> {
                                 // Use custom icon if available, otherwise use theme-appropriate folder icon
@@ -12085,15 +11956,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                                 setThemeIcon(themeManager.isClassicTheme())
                             }
                         }
-                        IconType.BRIEFCASE -> {
-                            rocks.gorjan.gokixp.apps.briefcase.BriefcaseView(this).apply {
-                                setDesktopIcon(desktopIcon)
-                                setThemeFont(themeManager.isClassicTheme())
-                                if (!customIconMappings.containsKey(packageName)) {
-                                    setThemeIcon(themeManager.isClassicTheme())
-                                }
-                            }
-                        }
                         IconType.FOLDER -> {
                             FolderView(this).apply {
                                 setDesktopIcon(desktopIcon)
@@ -12150,10 +12012,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // Ensure My Computer exists as desktop icon
         ensureMyComputerExists()
 
-        // And My Briefcase, which is a folder rather than a program and so has no other way
-        // onto the desktop.
-        ensureBriefcaseExists()
-
         // Whatever is wrong with what was saved is wrong the moment it is read, and every
         // screen is built from this list afterwards - so the one place it is loaded is the
         // place to put it right: nothing filed in a folder that is not there, and nothing
@@ -12190,7 +12048,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val resource = when (type) {
             IconType.RECYCLE_BIN -> R.drawable.recycle
             IconType.MY_COMPUTER -> themeManager.getMyComputerIcon()
-            IconType.BRIEFCASE -> themeManager.getBriefcaseIcon()
             IconType.FOLDER -> themeManager.getFolderIconRes(themeManager.getSelectedTheme())
             IconType.URL_SHORTCUT -> R.drawable.url_shortcut
             IconType.APP -> android.R.drawable.sym_def_app_icon
@@ -12387,223 +12244,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         floatingWindowManager.showWindow(windowsDialog)
     }
 
-    // ===== My Briefcase =====
-
-    private fun ensureBriefcaseExists() {
-        val exists = desktopIcons.any { it.packageName == "my.briefcase" }
-
-        if (!exists) {
-            val drawable = AppCompatResources.getDrawable(this, themeManager.getBriefcaseIcon())!!
-            val appInfo = AppInfo(
-                name = "My Briefcase",
-                packageName = "my.briefcase",
-                icon = drawable
-            )
-
-            // Under My Computer, where the desktop puts it
-            addDesktopIcon(appInfo, 50f, 350f)
-            saveDesktopIcons()
-        }
-
-        Handler(Looper.getMainLooper()).post { updateBriefcaseReference() }
-    }
-
-    private fun updateBriefcaseReference() {
-        briefcaseIcon = desktopIconViews.find {
-            it is rocks.gorjan.gokixp.apps.briefcase.BriefcaseView
-        } as? rocks.gorjan.gokixp.apps.briefcase.BriefcaseView
-
-        if (!isBriefcaseVisible()) {
-            hideBriefcaseIcon()
-        }
-    }
-
-    fun openBriefcase(briefcaseView: rocks.gorjan.gokixp.apps.briefcase.BriefcaseView) {
-        val desktopIcon = briefcaseView.getDesktopIcon() ?: return
-        openBriefcaseWindow(desktopIcon.id)
-    }
-
-    /**
-     * Opens the My Briefcase window.
-     *
-     * Unlike My Computer this asks for no storage permission: when it cannot have a folder on
-     * the phone's own storage the Briefcase keeps its copies in the app's own, and works just
-     * the same.
-     */
-    private fun openBriefcaseWindow(iconId: String) {
-        val windowId = "briefcase:$iconId"
-        if (floatingWindowManager.findAndFocusWindow(windowId)) return
-
-        val windowsDialog = createThemedWindowsDialog()
-        windowsDialog.windowIdentifier = windowId
-        windowsDialog.setTitle(rocks.gorjan.gokixp.apps.briefcase.BriefcaseApp.TITLE)
-        windowsDialog.setTaskbarIcon(themeManager.getBriefcaseIcon())
-
-        val explorerLayoutRes = themeManager.getWindowsExplorerLayoutRes(themeManager.getSelectedTheme())
-        val contentView = layoutInflater.inflate(explorerLayoutRes, null)
-
-        val briefcaseApp = rocks.gorjan.gokixp.apps.briefcase.BriefcaseApp(
-            context = this,
-            theme = themeManager.getSelectedTheme(),
-            themeManager = themeManager,
-            onSoundPlay = { playClickSound() },
-            onUpdateWindowTitle = { title -> windowsDialog.setTitle(title) },
-            onSetCursorBusy = { setCursorBusy() },
-            onSetCursorNormal = { setCursorNormal() },
-            onShowDialog = { dialogType, message -> showDialogBox(dialogType, message) },
-            onShowContextMenu = { items, x, y ->
-                if (::contextMenu.isInitialized) {
-                    contextMenu.showMenu(items, x, y)
-                }
-            },
-            onShowRenameDialog = { file, onRename -> showFileRenameDialog(file, onRename) },
-            onShowConfirmDialog = { title, message, onConfirm -> showConfirmDialog(title, message, onConfirm) },
-            onConnect = { rocks.gorjan.gokixp.apps.briefcase.BriefcaseDialogs.showConnect(this) },
-            onAddFile = { pickFileForBriefcase() },
-            isWindowVisible = { !windowsDialog.isMinimized() }
-        )
-
-        briefcaseApp.setupApp(contentView)
-        if (::contextMenu.isInitialized) {
-            briefcaseApp.setupContextMenuCallback(contextMenu)
-        }
-
-        windowsDialog.briefcaseApp = briefcaseApp
-        // Closing the folder is what stops the polling: section 2.3 says not to ask anything
-        // of a computer nobody is looking at.
-        windowsDialog.setOnCloseListener { briefcaseApp.onWindowClosed() }
-
-        windowsDialog.setContentView(contentView)
-        windowsDialog.setWindowSizePercentage(90f, 30f)
-        windowsDialog.setMaximizable(true)
-        windowsDialog.setContextMenuView(contextMenu)
-        floatingWindowManager.showWindow(windowsDialog)
-
-        // The Briefcase explains itself once, the way the desktop's own does, and then never
-        // again - whether or not a computer was connected in the end.
-        if (!briefcase.store.hasSeenWelcome) {
-            briefcase.store.hasSeenWelcome = true
-            Handler(Looper.getMainLooper()).postDelayed({
-                rocks.gorjan.gokixp.apps.briefcase.BriefcaseDialogs.showWelcome(this) {
-                    rocks.gorjan.gokixp.apps.briefcase.BriefcaseDialogs.showConnect(this)
-                }
-            }, 400)
-        }
-    }
-
-    private fun pickFileForBriefcase() {
-        try {
-            briefcaseFilePickerLauncher.launch(arrayOf("*/*"))
-        } catch (e: Exception) {
-            Log.e("MainActivity", "No file picker to open", e)
-            showDialogBox(
-                rocks.gorjan.gokixp.apps.dialogbox.DialogType.ERROR,
-                "This phone has nothing to pick files with."
-            )
-        }
-    }
-
-    /** Copies whatever is behind [uri] into the Briefcase and starts it on its way up. */
-    private fun putUriInBriefcase(uri: Uri) {
-        val name = displayNameOf(uri)
-        briefcase.addStream({ contentResolver.openInputStream(uri) }, name) { result ->
-            result.onSuccess { saved ->
-                val site = briefcase.store.site
-                showNotification(
-                    "My Briefcase",
-                    if (site.isEmpty()) "'$saved' is in your Briefcase." else "'$saved' is on its way to $site."
-                )
-            }
-            result.onFailure { error ->
-                showNotification("My Briefcase", error.message ?: "That file could not be put in the Briefcase.")
-            }
-        }
-    }
-
-    /** The name a shared file goes by, as its own app reports it. */
-    private fun displayNameOf(uri: Uri): String {
-        try {
-            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val name = cursor.getString(0)
-                        if (!name.isNullOrBlank()) return name
-                    }
-                }
-        } catch (e: Exception) {
-            Log.w("MainActivity", "Could not read the name of $uri", e)
-        }
-        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "Shared file"
-    }
-
-    /**
-     * A file shared into the launcher from anywhere else - section 5.5, the thing that makes
-     * the Briefcase worth having. Returns whether the intent carried one.
-     */
-    private fun handleSharedFileIntent(intent: Intent?): Boolean {
-        if (intent == null) return false
-        val streams = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(streamExtra(intent))
-            Intent.ACTION_SEND_MULTIPLE -> streamExtras(intent)
-            else -> return false
-        }
-        if (streams.isEmpty()) return false
-
-        // Cleared so the same file is not put in twice on a rotation or a re-entry.
-        intent.removeExtra(Intent.EXTRA_STREAM)
-
-        Handler(Looper.getMainLooper()).postDelayed({
-            streams.forEach { putUriInBriefcase(it) }
-        }, 500)
-        return true
-    }
-
-    @Suppress("DEPRECATION")
-    private fun streamExtra(intent: Intent): Uri? =
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        }
-
-    @Suppress("DEPRECATION")
-    private fun streamExtras(intent: Intent): List<Uri> =
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList()
-        } else {
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
-        }
-
-    /**
-     * Says a file has turned up from the computer - but only when the folder is not open, in
-     * which case the person is already watching it arrive.
-     */
-    private fun announceBriefcaseArrivals(names: List<String>) {
-        if (names.isEmpty()) return
-        val folderIsOpen = floatingWindowManager.getAllActiveWindows().any {
-            it.windowIdentifier?.startsWith("briefcase:") == true && !it.isMinimized()
-        }
-        if (folderIsOpen) return
-
-        val from = briefcase.store.site.ifEmpty { "the computer" }
-        val text = if (names.size == 1) {
-            "'${names.first()}' arrived from $from."
-        } else {
-            "${names.size} files arrived from $from."
-        }
-        showNotification("My Briefcase", text) {
-            openBriefcaseWindow(briefcaseIcon?.getDesktopIcon()?.id ?: "my.briefcase")
-        }
-    }
-
-    /** Said when a phone has just been connected to a computer. */
-    fun showBriefcaseConnected(site: String) {
-        showNotification("My Briefcase", "Sharing with $site.")
-    }
-
-    /** The shell's one context menu, for the windows that put their own menus in it. */
-    fun contextMenuView(): ContextMenuView? = if (::contextMenu.isInitialized) contextMenu else null
-
     /**
      * Show a system dialog box (Information, Warning, or Error)
      */
@@ -12738,7 +12378,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     /** Whether an icon of this kind may be filed inside a folder. */
     fun canGoInFolder(type: IconType): Boolean = when (type) {
-        IconType.RECYCLE_BIN, IconType.MY_COMPUTER, IconType.BRIEFCASE -> false
+        IconType.RECYCLE_BIN, IconType.MY_COMPUTER -> false
         IconType.APP, IconType.FOLDER, IconType.URL_SHORTCUT -> true
     }
 
@@ -14074,12 +13714,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         refreshWeatherIfNeeded()
         desktopDestroyer?.resume()
 
-        // Section 2.3, last row: with the folder closed, the Briefcase catches up when the
-        // launcher comes back, and no more often than that. Storage permission may also have
-        // been granted while we were away, which is what decides where the folder lives.
-        briefcase.store.forgetFolder()
-        briefcase.syncOnResume()
-
         // Check for new apps when resuming and start periodic checking
         checkForNewApps()
         // Apps a restore was waiting on that were installed while we were away
@@ -14216,7 +13850,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         setIntent(intent)
 
         // Handle what was shared into the launcher while it's already running (the common path)
-        if (!handleSharedFileIntent(intent)) handleSharedUrlIntent(intent)
+        handleSharedUrlIntent(intent)
         handleWinampSkinIntent(intent)
 
     }

@@ -941,7 +941,7 @@ class WinampApp(
         }
     }
 
-    /** A `.wsz` opened from My Computer or My Briefcase. */
+    /** A `.wsz` opened from My Computer. */
     fun importSkin(file: File) {
         importSkin(file.name) {
             if (file.length() > MAX_SKIN_BYTES) null else file.readBytes()

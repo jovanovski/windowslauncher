@@ -404,18 +404,6 @@ class ThemeManager(private val context: Context) {
         AppTheme.Windows7 -> R.drawable.my_computer_win7_icon
     }
 
-    /**
-     * My Briefcase. Windows 95 and 98 drew an actual briefcase; the Aero shells never had one
-     * and used a folder with the world on it for anything shared, which is what these are.
-     */
-    fun getBriefcaseIcon(): Int = when (getSelectedTheme()){
-        AppTheme.WindowsClassic -> R.drawable.briefcase_98_icon
-        AppTheme.Windows31 -> R.drawable.briefcase_98_icon
-        AppTheme.WindowsXP -> R.drawable.briefcase_xp_icon
-        AppTheme.WindowsVista -> R.drawable.briefcase_vista_icon
-        AppTheme.Windows7 -> R.drawable.briefcase_win7_icon
-    }
-
     fun getFileGenericIcon(): Int = when (getSelectedTheme()){
         AppTheme.WindowsClassic -> R.drawable.file_generic_98
         AppTheme.Windows31 -> R.drawable.win31_file_generic

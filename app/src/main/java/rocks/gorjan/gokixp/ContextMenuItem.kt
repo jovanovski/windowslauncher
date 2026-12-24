@@ -338,22 +338,6 @@ object ContextMenuItems {
     }
 
     // My Computer context menu items
-    // My Briefcase context menu items
-    fun getBriefcaseMenuItems(
-        onOpen: () -> Unit,
-        onUpdateAll: () -> Unit,
-        onMove: () -> Unit,
-        onHideBriefcase: () -> Unit
-    ): List<ContextMenuItem> {
-        return listOf(
-            ContextMenuItem("Open", isEnabled = true, action = onOpen),
-            ContextMenuItem("Update All", isEnabled = true, action = onUpdateAll),
-            ContextMenuItem("", isEnabled = false), // Divider
-            ContextMenuItem("Move Icon", isEnabled = true, action = onMove),
-            ContextMenuItem("Hide My Briefcase", isEnabled = true, action = onHideBriefcase)
-        )
-    }
-
     fun getMyComputerMenuItems(
         onOpen: () -> Unit,
         onMove: () -> Unit,

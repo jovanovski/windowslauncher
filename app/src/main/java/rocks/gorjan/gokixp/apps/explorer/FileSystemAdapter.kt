@@ -30,12 +30,7 @@ class FileSystemAdapter(
     private val isFileCut: ((File) -> Boolean)? = null,
     private val getShortcutIcon: ((String) -> android.graphics.drawable.Drawable?)? = null,
     /** A folder's own icon if it was given one and it is already loaded, else null */
-    private val getFolderIcon: ((File) -> android.graphics.drawable.Drawable?)? = null,
-    /**
-     * Drawn faint, the way a cut file is: My Briefcase uses it for a file that is on the
-     * computer but has not been fetched yet, and for one mid-transfer.
-     */
-    private val isFileDimmed: ((FileSystemItem) -> Boolean)? = null
+    private val getFolderIcon: ((File) -> android.graphics.drawable.Drawable?)? = null
 ) : BaseAdapter() {
 
     private var selectedPosition: Int = -1
@@ -163,7 +158,7 @@ class FileSystemAdapter(
 
         // Apply opacity if the file is cut, or if the caller says it is only half here
         val isCut = !item.isDrive && isFileCut != null && isFileCut.invoke(item.file)
-        iconView.alpha = if (isCut || isFileDimmed?.invoke(item) == true) 0.6f else 1.0f
+        iconView.alpha = if (isCut) 0.6f else 1.0f
 
         return iconView
     }
@@ -228,7 +223,7 @@ class FileSystemAdapter(
 
         row.isSelected = (position == selectedPosition)
         val isCut = !item.isDrive && !item.isParentLink && isFileCut != null && isFileCut.invoke(item.file)
-        row.alpha = if (isCut || isFileDimmed?.invoke(item) == true) 0.6f else 1.0f
+        row.alpha = if (isCut) 0.6f else 1.0f
         return row
     }
 

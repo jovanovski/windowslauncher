@@ -2,8 +2,8 @@
 <!-- Windows 3.1 File Manager: its menu bar, a directory window in the white workspace with
      its own caption (the path) and drive bar, and the two-panel status bar at the bottom.
      The directory window lists names beside WinFile's own small bitmaps; there is no tree.
-     The ids are the ones every explorer layout carries, so My Computer, desktop folders and
-     My Briefcase all fill this one too. -->
+     The ids are the ones every explorer layout carries, so My Computer and desktop folders
+     fill this one too. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
